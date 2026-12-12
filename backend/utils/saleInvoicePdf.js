@@ -331,7 +331,8 @@ const writeSaleInvoicePdf = async (out, { sale, user, paid }) => {
     subtotal: round2(sale.subtotal),
     taxAmount: round2(sale.taxAmount),
     total,
-    paid: round2(paid),
+    // An advance beyond this bill is not shown on the invoice
+    paid: round2(Math.min(total, paid)),
     due: round2(Math.max(0, total - paid)),
     // Different states: IGST. Same state (or unknown): CGST + SGST
     interState,

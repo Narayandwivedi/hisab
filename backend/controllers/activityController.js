@@ -20,18 +20,21 @@ const qty = (value) => toNumber(value).toLocaleString("en-IN", { maximumFraction
 const linesText = (lines) => (lines || []).map((l) => `${qty(l.quantity)}${l.unit ? ` ${l.unit}` : ""} ${l.itemName}`).join(", ");
 const dueText = (total, settled) => {
   const due = round2(toNumber(total) - toNumber(settled));
-  if (due <= 0) return "Paid";
+  if (due < 0) return `Paid, ${money(-due)} advance`;
+  if (due === 0) return "Paid";
   return toNumber(settled) > 0 ? `${money(due)} due` : "Credit";
 };
 
-// Money received against each sale / paid against each purchase: { billId: amount }
-const settledBy = async (Model, userId, field, ids) => {
-  if (!ids.length) return new Map();
+// Money received against each sale / paid against each purchase: { billId: amount }.
+// `bills` are the sale / purchase docs: what came with the bill (paidAmount) plus later entries against it.
+const settledBy = async (Model, userId, field, bills) => {
+  if (!bills.length) return new Map();
   const rows = await Model.aggregate([
-    { $match: { userId: oid(userId), [field]: { $in: ids } } },
+    { $match: { userId: oid(userId), [field]: { $in: bills.map((b) => b._id) } } },
     { $group: { _id: `$${field}`, total: { $sum: "$amount" } } },
   ]);
-  return new Map(rows.map((r) => [String(r._id), round2(r.total)]));
+  const later = new Map(rows.map((r) => [String(r._id), r.total]));
+  return new Map(bills.map((b) => [String(b._id), round2(toNumber(b.paidAmount) + toNumber(later.get(String(b._id))))]));
 };
 
 const base = (type, doc, date) => ({ id: doc._id, type, date: date || doc.createdAt, createdAt: doc.createdAt, updatedAt: doc.updatedAt });
@@ -54,8 +57,8 @@ const getActivity = async (req, res) => {
     Expense.find(within("expenseDate")).populate("expenseType", "name").populate("account", "name").populate("item", "name").lean(),
   ]);
   const [received, paid] = await Promise.all([
-    settledBy(Receipt, userId, "sale", sales.map((s) => s._id)),
-    settledBy(Payment, userId, "purchase", purchases.map((p) => p._id)),
+    settledBy(Receipt, userId, "sale", sales),
+    settledBy(Payment, userId, "purchase", purchases),
   ]);
 
   const items = [
@@ -80,13 +83,13 @@ const getActivity = async (req, res) => {
     ...receipts.map((v) => ({
       ...base("receipt", v, v.receiptDate),
       title: v.party?.name || "Money received",
-      detail: join([`REC-${v.receiptNumber}`, v.account?.name, v.sale ? `Against ${v.sale.invoiceNo}` : "", v.source === "sale" ? "Paid with sale" : "", v.notes]),
+      detail: join([`REC-${v.receiptNumber}`, v.account?.name, v.sale ? `Against ${v.sale.invoiceNo}` : "", v.notes]),
       amount: toNumber(v.amount),
     })),
     ...payments.map((v) => ({
       ...base("payment", v, v.paymentDate),
       title: v.party?.name || "Money paid",
-      detail: join([`PAY-${v.paymentNumber}`, v.account?.name, v.purchase ? `Against PUR-${v.purchase.purchaseNumber}` : "", v.source === "purchase" ? "Paid with purchase" : "", v.notes]),
+      detail: join([`PAY-${v.paymentNumber}`, v.account?.name, v.purchase ? `Against PUR-${v.purchase.purchaseNumber}` : "", v.notes]),
       amount: toNumber(v.amount),
     })),
     ...expenses.map((v) => ({
@@ -139,12 +142,12 @@ const getActivityEntry = async (req, res) => {
   if (type === "sale" || type === "purchase") {
     const isSale = type === "sale";
     const Model = isSale ? Sale : Purchase;
-    const query = Model.findOne(filter).populate("party", "name");
+    const query = Model.findOne(filter).populate("party", "name").populate("account", "name");
     if (!isSale) query.populate("fromSale", "invoiceNo");
     const v = await query.lean();
     if (!v) notFound();
     record = v;
-    const settled = (await settledBy(isSale ? Receipt : Payment, userId, isSale ? "sale" : "purchase", [v._id])).get(String(v._id)) || 0;
+    const settled = (await settledBy(isSale ? Receipt : Payment, userId, isSale ? "sale" : "purchase", [v])).get(String(v._id)) || 0;
     if (!isSale && v.fromSale) {
       editable = false;
       lockedHint = `Made by commission sale ${v.fromSale.invoiceNo}: change it from that sale`;
@@ -160,8 +163,11 @@ const getActivityEntry = async (req, res) => {
       field("Subtotal", toNumber(v.subtotal), "money"),
       field("GST", toNumber(v.taxAmount), "money"),
       field("Total", toNumber(v.totalAmount), "money"),
-      field(isSale ? "Received" : "Paid", settled, "money"),
+      field(isSale ? "Received with sale" : "Paid with purchase", toNumber(v.paidAmount), "money"),
+      field(isSale ? "Received in" : "Paid from", toNumber(v.paidAmount) > 0 ? v.account?.name : ""),
+      field(isSale ? "Received in all" : "Paid in all", settled, "money"),
       field("Balance", Math.max(0, round2(toNumber(v.totalAmount) - settled)), "money"),
+      field("Advance", Math.max(0, round2(settled - toNumber(v.totalAmount))), "money"),
       field("Notes", v.notes),
     ];
   } else if (type === "receipt" || type === "payment") {
@@ -174,10 +180,6 @@ const getActivityEntry = async (req, res) => {
       .lean();
     if (!v) notFound();
     record = v;
-    if (v.source !== "manual") {
-      editable = false;
-      lockedHint = isReceipt ? "Made by a sale's received amount: change it from that sale" : "Made by a purchase's paid amount: change it from that purchase";
-    }
     title = v.party?.name || (isReceipt ? "Money received" : "Money paid");
     fields = [
       field(isReceipt ? "Receipt No" : "Payment No", isReceipt ? `REC-${v.receiptNumber}` : `PAY-${v.paymentNumber}`),

@@ -1,6 +1,7 @@
 // Purchases and sales work the same way, so one set of handlers serves both.
-// Purchase: bought from a supplier; "paid now" makes a linked Money Paid entry.
-// Sale:     sold to a customer;    "received now" makes a linked Money Received entry.
+// Purchase: bought from a supplier; what was paid at the time is kept on the purchase (paidAmount + account).
+// Sale:     sold to a customer;    what was received at the time is kept on the sale (paidAmount + account).
+// Money paid / received later is a separate Money Paid / Money Received entry, optionally against the bill.
 // Commission / broker work: a sale line of a commission item also names the supplier who does the work
 // and their rate. Saving the sale makes (or updates) that supplier's purchase bill automatically.
 const Item = require("../models/Item");
@@ -149,21 +150,30 @@ const readAccount = async (userId, accountId) => {
   return fallback._id;
 };
 
-// Total money received / paid against each voucher, split into the linked "now" entry and the rest
-const moneyByVoucher = async (cfg, userId, voucherIds) => {
-  const rows = await cfg.Money.find({ userId, [cfg.moneyRef]: { $in: voucherIds } }).populate("account", "name type").lean();
+// Money settled on each voucher: paid with the bill (on the voucher itself) plus later entries against it.
+// `vouchers` are voucher docs (they carry paidAmount and account).
+const moneyByVoucher = async (cfg, userId, vouchers) => {
+  const ids = vouchers.map((v) => v._id);
+  const [rows, accounts] = await Promise.all([
+    cfg.Money.aggregate([
+      { $match: { userId: oid(userId), [cfg.moneyRef]: { $in: ids } } },
+      { $group: { _id: `$${cfg.moneyRef}`, total: { $sum: "$amount" } } },
+    ]),
+    Account.find({ userId, _id: { $in: vouchers.map((v) => v.account?._id || v.account).filter(Boolean) } }).select("name type").lean(),
+  ]);
+  const later = new Map(rows.map((r) => [String(r._id), toNumber(r.total)]));
+  const accountMap = new Map(accounts.map((a) => [String(a._id), a]));
   const map = new Map();
-  for (const row of rows) {
-    const key = String(row[cfg.moneyRef]);
-    const entry = map.get(key) || { settled: 0, nowAmount: 0, nowAccount: null, nowAccountName: "", nowAccountType: "" };
-    entry.settled += row.amount;
-    if (row.source !== "manual") {
-      entry.nowAmount += row.amount;
-      entry.nowAccount = row.account?._id || null;
-      entry.nowAccountName = row.account?.name || "";
-      entry.nowAccountType = row.account?.type || "";
-    }
-    map.set(key, entry);
+  for (const v of vouchers) {
+    const nowAmount = toNumber(v.paidAmount);
+    const account = nowAmount > 0 ? accountMap.get(String(v.account?._id || v.account)) : null;
+    map.set(String(v._id), {
+      settled: nowAmount + (later.get(String(v._id)) || 0),
+      nowAmount,
+      nowAccount: account?._id || null,
+      nowAccountName: account?.name || "",
+      nowAccountType: account?.type || "",
+    });
   }
   return map;
 };
@@ -174,42 +184,15 @@ const withMoney = (voucher, money) => {
     ...voucher,
     settledAmount: round2(m.settled),
     pendingAmount: round2(Math.max(0, voucher.totalAmount - m.settled)),
+    // Paid more than the bill: the extra is an advance (it stays in the party's balance)
+    advanceAmount: round2(Math.max(0, m.settled - voucher.totalAmount)),
     nowAmount: round2(m.nowAmount),
     nowAccount: m.nowAccount,
-    // How the bill was settled when it was made: the account the "paid / received now" money went through
+    // How the bill was settled when it was made: the account the money went through
     nowAccountName: m.nowAccountName,
     nowAccountType: m.nowAccountType,
     paymentStatus: m.settled <= 0 ? "credit" : m.settled + 0.001 >= voucher.totalAmount ? "paid" : "partial",
   };
-};
-
-// Creates, changes or removes the linked "paid / received now" entry of a voucher
-const syncNowMoney = async (cfg, userId, voucher, nowAmount, accountId) => {
-  const existing = await cfg.Money.findOne({ userId, [cfg.moneyRef]: voucher._id, source: { $ne: "manual" } });
-  if (!(nowAmount > 0)) {
-    if (existing) await existing.deleteOne();
-    return;
-  }
-  const account = await readAccount(userId, accountId);
-  const fields = {
-    party: voucher.party,
-    amount: round2(nowAmount),
-    account,
-    [cfg.moneyDate]: voucher[cfg.dateField],
-    notes: `Against ${cfg.label.toLowerCase()} #${voucher[cfg.numberField]}`,
-  };
-  if (existing) {
-    Object.assign(existing, fields);
-    await existing.save();
-  } else {
-    await cfg.Money.create({
-      ...fields,
-      userId,
-      [cfg.moneyRef]: voucher._id,
-      source: cfg.moneyRef,
-      [cfg.moneyNumber]: await nextNumber(cfg.Money, userId, cfg.moneyNumber),
-    });
-  }
 };
 
 // GST sale or not. Sent by the sale form; when it isn't (e.g. voice entry), any line with GST makes it a GST sale.
@@ -247,7 +230,7 @@ const readBody = async (cfg, req) => {
     }
   }
   Object.assign(data, await readAttachments(isSale ? "sale" : "purchase", req.userId, req.body));
-  const nowAmount = Math.max(0, toNumber(req.body.nowAmount));
+  const nowAmount = Math.max(0, toNumber(req.body.paidAmount ?? req.body.nowAmount));
   return { data, nowAmount };
 };
 
@@ -298,7 +281,7 @@ const readSupplierPaid = (body) => {
 const checkSupplierBills = async (userId, saleId, newItems, supplierPaid) => {
   const bills = saleId ? await Purchase.find({ userId, fromSale: saleId }).lean() : [];
   const planned = plannedSupplierBills(newItems);
-  const money = await moneyByVoucher(KINDS.purchase, userId, bills.map((b) => b._id));
+  const money = await moneyByVoucher(KINDS.purchase, userId, bills);
   for (const [supplier, lines] of planned) {
     const newTotal = round2(lines.reduce((n, l) => n + l.amount, 0));
     const bill = bills.find((b) => String(b.party) === supplier);
@@ -336,7 +319,7 @@ const syncSupplierBills = async (userId, sale, supplierPaid = null) => {
     };
     const bill = existing.find((b) => String(b.party) === supplier) || null;
     // "Paid upfront" from the sale form; if the sale didn't send it, keep what was paid upfront before (never more than the bill)
-    const money = bill ? (await moneyByVoucher(KINDS.purchase, userId, [bill._id])).get(String(bill._id)) : null;
+    const money = bill ? (await moneyByVoucher(KINDS.purchase, userId, [bill])).get(String(bill._id)) : null;
     const sent = supplierPaid?.get(supplier);
     const nowAmount = supplierPaid ? sent?.amount || 0 : Math.min(money?.nowAmount || 0, total);
     const nowAccount = sent?.account || money?.nowAccount;
@@ -354,20 +337,9 @@ const sameAsCustomer = (data) => {
 // `extra` adds fields such as the job it belongs to.
 const saveVoucher = async (kind, userId, voucher, data, nowAmount, nowAccount, extra = {}) => {
   const cfg = KINDS[kind];
-  const word = kind === "sale" ? "received" : "paid";
-  let alreadySettled = 0;
-  if (voucher) {
-    const others = await cfg.Money.aggregate([
-      { $match: { userId: oid(userId), [cfg.moneyRef]: voucher._id, source: "manual" } },
-      { $group: { _id: null, total: { $sum: "$amount" } } },
-    ]);
-    alreadySettled = toNumber(others[0]?.total);
-  }
-  if (nowAmount + alreadySettled > data.totalAmount + 0.001) {
-    throw new HttpError(alreadySettled
-      ? `Already ${word} ${round2(alreadySettled)} separately; with ${round2(nowAmount)} now that's more than the bill total (${data.totalAmount})`
-      : `Amount ${word} now (${round2(nowAmount)}) is more than the bill total (${data.totalAmount})`);
-  }
+  // Paid with the bill. More than the total is fine: customers often pay in advance.
+  const paidAmount = round2(Math.max(0, toNumber(nowAmount)));
+  Object.assign(data, { paidAmount, account: paidAmount > 0 ? await readAccount(userId, nowAccount) : null });
 
   // Sale: serial no, financial year and invoice number in its GST / non-GST series
   const numbers = kind === "sale"
@@ -384,14 +356,12 @@ const saveVoucher = async (kind, userId, voucher, data, nowAmount, nowAccount, e
     // Money entries against this bill follow it to the new party
     if (partyChanged) await cfg.Money.updateMany({ userId, [cfg.moneyRef]: voucher._id }, { $set: { party: voucher.party } });
   }
-  await syncNowMoney(cfg, userId, voucher, nowAmount, nowAccount);
   return voucher;
 };
 
-// The linked "now" entry goes with it; money entered separately stays, just no longer tied to this bill
+// What was paid with the bill goes with it; money entered separately stays, just no longer tied to this bill
 const deleteVoucher = async (kind, userId, voucher) => {
   const cfg = KINDS[kind];
-  await cfg.Money.deleteMany({ userId, [cfg.moneyRef]: voucher._id, source: { $ne: "manual" } });
   await cfg.Money.updateMany({ userId, [cfg.moneyRef]: voucher._id }, { $set: { [cfg.moneyRef]: null } });
   await voucher.deleteOne();
   await dropUnused(userId, idsOf(kind, voucher));
@@ -405,7 +375,7 @@ const handlers = (kind) => {
     if (isId(req.query.party)) filter.party = oid(req.query.party);
     if (isId(req.query.item)) filter["items.item"] = oid(req.query.item);
     const vouchers = await cfg.Model.find(filter).populate("party", "name mobile").populate(kind === "purchase" ? { path: "fromSale", select: "invoiceNo" } : { path: "items.agent", select: "name" }).populate(ATTACHMENT_FIELDS[kind].map((path) => ({ path, select: FILE_SELECT }))).sort({ [cfg.dateField]: -1, [cfg.sortField]: -1 }).lean();
-    const money = await moneyByVoucher(cfg, req.userId, vouchers.map((v) => v._id));
+    const money = await moneyByVoucher(cfg, req.userId, vouchers);
     res.json(vouchers.map((v) => withMoney(v, money.get(String(v._id)))));
   };
 
@@ -413,12 +383,12 @@ const handlers = (kind) => {
     const voucher = await findVoucher(cfg, req);
     await voucher.populate("party", "name mobile email address gstin");
     await voucher.populate(ATTACHMENT_FIELDS[kind].map((path) => ({ path, select: FILE_SELECT })));
-    const money = await moneyByVoucher(cfg, req.userId, [voucher._id]);
+    const money = await moneyByVoucher(cfg, req.userId, [voucher]);
     const out = withMoney(voucher.toObject(), money.get(String(voucher._id)));
     if (kind === "sale") {
       // The supplier side of commission work: what each supplier charged and what was paid to them
       const bills = await Purchase.find({ userId: req.userId, fromSale: voucher._id }).populate("party", "name").lean();
-      const billMoney = await moneyByVoucher(KINDS.purchase, req.userId, bills.map((b) => b._id));
+      const billMoney = await moneyByVoucher(KINDS.purchase, req.userId, bills);
       out.supplierBills = bills.map((b) => {
         const m = withMoney(b, billMoney.get(String(b._id)));
         return {
@@ -472,7 +442,7 @@ const handlers = (kind) => {
     await voucher.populate("party", "name mobile email address gstin");
     const [user, money] = await Promise.all([
       User.findById(req.userId).lean(),
-      moneyByVoucher(cfg, req.userId, [voucher._id]),
+      moneyByVoucher(cfg, req.userId, [voucher]),
     ]);
     const paid = money.get(String(voucher._id))?.settled || 0;
     const fileName = `${voucher.invoiceNo}-${String(voucher.party?.name || "invoice").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 60)}.pdf`;

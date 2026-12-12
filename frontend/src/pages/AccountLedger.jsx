@@ -7,11 +7,14 @@ import { money, fmtDate, rangePreset } from '../utils/format';
 import { useApi, PageHeader, Empty, StatCard, DateFilter, ConfirmModal } from '../components/ui';
 import { TransferForm } from './Accounts';
 
+// url: where the entry is deleted. what: how the confirm popup names it.
 const KINDS = {
-  receipt: { label: 'Received', prefix: 'REC-', badge: 'badge-green' },
-  payment: { label: 'Paid', prefix: 'PAY-', badge: 'badge-red' },
-  expense: { label: 'Expense', prefix: 'EXP-', badge: 'badge-orange' },
-  transfer: { label: 'Transfer', prefix: '', badge: 'badge-blue' },
+  sale: { label: 'Sale', prefix: '', badge: 'badge-green', url: '/sales', what: 'This whole sale' },
+  purchase: { label: 'Purchase', prefix: 'PUR-', badge: 'badge-red', url: '/purchases', what: 'This whole purchase' },
+  receipt: { label: 'Received', prefix: 'REC-', badge: 'badge-green', url: '/receipts', what: 'This money received entry' },
+  payment: { label: 'Paid', prefix: 'PAY-', badge: 'badge-red', url: '/payments', what: 'This money paid entry' },
+  expense: { label: 'Expense', prefix: 'EXP-', badge: 'badge-orange', url: '/expenses', what: 'This expense' },
+  transfer: { label: 'Transfer', prefix: '', badge: 'badge-blue', url: '/accounts/transfers', what: 'This transfer' },
 };
 
 // Every rupee in and out of one cash / bank account for a period, with the balance after each entry
@@ -35,11 +38,11 @@ export default function AccountLedger() {
     }
   };
 
-  const removeTransfer = async () => {
+  const removeEntry = async () => {
     setBusy(true);
     try {
-      await api.delete(`/accounts/transfers/${deleting._id}`);
-      toast.success('Transfer deleted');
+      await api.delete(`${KINDS[deleting.kind].url}/${deleting._id}`);
+      toast.success(`${KINDS[deleting.kind].label} deleted`);
       setDeleting(null);
       reload();
     } catch (e) {
@@ -86,8 +89,8 @@ export default function AccountLedger() {
                   <td className="num font-semibold text-rose-600">{r.moneyOut ? money(r.moneyOut) : '-'}</td>
                   <td className={`num font-bold ${r.balance < 0 ? 'text-rose-600' : 'text-slate-900'}`}>{money(r.balance)}</td>
                   <td className="num">
-                    {r.kind === 'transfer' && (
-                      <button type="button" className="icon-btn hover:text-rose-600" title="Delete transfer" onClick={() => setDeleting(r)}><Trash2 size={15} /></button>
+                    {KINDS[r.kind] && (
+                      <button type="button" className="icon-btn hover:text-rose-600" title="Delete" aria-label="Delete" onClick={() => setDeleting(r)}><Trash2 size={15} /></button>
                     )}
                   </td>
                 </tr>
@@ -110,7 +113,13 @@ export default function AccountLedger() {
         <TransferForm accounts={transferAccounts} defaultFromId={id} onClose={() => setTransferAccounts(null)} onSaved={() => { setTransferAccounts(null); reload(); }} />
       )}
       {deleting && (
-        <ConfirmModal title="Delete transfer?" message={`This transfer of ${money(deleting.moneyIn || deleting.moneyOut)} will be deleted. Both accounts will be corrected.`} onCancel={() => setDeleting(null)} onConfirm={removeTransfer} busy={busy} />
+        <ConfirmModal
+          title={`Delete ${KINDS[deleting.kind].label.toLowerCase()}?`}
+          message={`${KINDS[deleting.kind].what}${deleting.party ? ` (${deleting.party})` : ''} will be deleted${deleting.kind === 'sale' || deleting.kind === 'purchase' ? ', with its items and the money paid with it' : ` (${money(deleting.moneyIn || deleting.moneyOut)})`}. Balances will be corrected.`}
+          onCancel={() => setDeleting(null)}
+          onConfirm={removeEntry}
+          busy={busy}
+        />
       )}
     </>
   );

@@ -55,8 +55,9 @@ const handlers = (kind) => {
         { $match: { userId: oid(req.userId), [cfg.refField]: bill._id, ...(exceptId ? { _id: { $ne: exceptId } } : {}) } },
         { $group: { _id: null, total: { $sum: "$amount" } } },
       ]);
-      const pending = round2(bill.totalAmount - toNumber(settled[0]?.total));
-      if (amount > pending + 0.001) throw new HttpError(`Only ${pending} is pending on ${cfg.refLabel} #${bill[cfg.refNumber]}`);
+      // Received / paid with the bill itself counts too
+      const pending = round2(bill.totalAmount - toNumber(bill.paidAmount) - toNumber(settled[0]?.total));
+      if (amount > Math.max(0, pending) + 0.001) throw new HttpError(`Only ${Math.max(0, pending)} is pending on ${cfg.refLabel} #${bill[cfg.refNumber]}`);
       ref = bill._id;
     }
 
@@ -104,7 +105,6 @@ const handlers = (kind) => {
 
   const update = async (req, res) => {
     const entry = await findEntry(req);
-    if (entry.source !== "manual") throw new HttpError(`This entry was made from a ${cfg.refLabel}. Edit that ${cfg.refLabel} instead.`);
     Object.assign(entry, await readBody(req, entry._id));
     await entry.save();
     res.json(entry);
@@ -112,7 +112,6 @@ const handlers = (kind) => {
 
   const remove = async (req, res) => {
     const entry = await findEntry(req);
-    if (entry.source !== "manual") throw new HttpError(`This entry was made from a ${cfg.refLabel}. Edit that ${cfg.refLabel} instead.`);
     await entry.deleteOne();
     res.json({ message: `${cfg.label} deleted` });
   };

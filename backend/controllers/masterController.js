@@ -176,7 +176,7 @@ const deleteAccount = async (req, res) => {
   const account = await findOwn(Account, req, "Account");
   const filter = { userId: req.userId, account: account._id };
   const transferFilter = { userId: req.userId, $or: [{ fromAccount: account._id }, { toAccount: account._id }] };
-  if ((await Receipt.exists(filter)) || (await Payment.exists(filter)) || (await Expense.exists(filter)) || (await AccountTransfer.exists(transferFilter))) {
+  if ((await Receipt.exists(filter)) || (await Payment.exists(filter)) || (await Sale.exists(filter)) || (await Purchase.exists(filter)) || (await Expense.exists(filter)) || (await AccountTransfer.exists(transferFilter))) {
     throw new HttpError("Money entries use this account. Delete or move them first.");
   }
   await account.deleteOne();

@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { toast } from 'react-toastify';
 import {
-  Activity, ArrowDownLeft, ArrowUpRight, Eye, FileText, Lock, Pencil, RefreshCw, Search, ShoppingCart, Wallet,
+  Activity, ArrowDownLeft, ArrowUpRight, Eye, FileText, Lock, Pencil, RefreshCw, Search, ShoppingCart, Trash2, Wallet,
 } from 'lucide-react';
 import api from '../utils/api';
 import { money, fmtDate, toInputDate } from '../utils/format';
-import { useApi, PageHeader, Modal, StatCard, Empty } from '../components/ui';
+import { useApi, PageHeader, Modal, StatCard, Empty, ConfirmModal } from '../components/ui';
 import { VoucherForm } from './Vouchers';
 import { MoneyForm } from './Money';
 import { ExpenseForm } from './Expenses';
@@ -32,6 +32,9 @@ const RANGES = [
   { key: 'last30', label: '30 Days', get: () => [daysAgo(29), new Date()] },
   { key: 'custom', label: 'Custom' },
 ];
+
+// Where each kind of entry is deleted
+const DELETE_URL = { sale: '/sales', purchase: '/purchases', receipt: '/receipts', payment: '/payments', expense: '/expenses' };
 
 // How each kind of entry is shown. sign: '+' money in, '-' money out, '' neither.
 const TYPES = {
@@ -68,7 +71,7 @@ const fieldValue = (row) => {
 };
 
 // The details popup: every field of one entry, and Edit when it can be changed here
-function EntryPopup({ item, onClose, onEdit }) {
+function EntryPopup({ item, onClose, onEdit, onDelete }) {
   const { data: entry, error, loading } = useApi(`/reports/activity/${item.type}/${item.id}`);
   const type = TYPES[item.type];
   const Icon = type.icon;
@@ -80,6 +83,7 @@ function EntryPopup({ item, onClose, onEdit }) {
       maxWidth="max-w-lg"
       footer={(
         <>
+          {entry?.editable && <button type="button" className="btn-secondary mr-auto text-rose-600 hover:bg-rose-50" onClick={() => onDelete(item)}><Trash2 size={15} /> Delete</button>}
           <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
           {entry?.editable && <button type="button" className="btn-primary" onClick={() => onEdit(entry)}><Pencil size={15} /> Edit</button>}
         </>
@@ -154,6 +158,22 @@ export default function ActivityCenter() {
       toast.error(e.message || 'Could not open this entry');
     } finally {
       setEditLoading('');
+    }
+  };
+  const [deleting, setDeleting] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const removeEntry = async () => {
+    setDeleteBusy(true);
+    try {
+      await api.delete(`${DELETE_URL[deleting.type]}/${deleting.id}`);
+      toast.success(`${TYPES[deleting.type].label} deleted`);
+      setDeleting(null);
+      setViewItem(null);
+      reload();
+    } catch (e) {
+      toast.error(e.message || 'Could not delete this entry');
+    } finally {
+      setDeleteBusy(false);
     }
   };
   const closeEdit = () => setEditing(null);
@@ -313,6 +333,16 @@ export default function ActivityCenter() {
           item={viewItem}
           onClose={() => setViewItem(null)}
           onEdit={(entry) => { setViewItem(null); setEditing({ type: viewItem.type, record: entry.record }); }}
+          onDelete={setDeleting}
+        />
+      )}
+      {deleting && (
+        <ConfirmModal
+          title={`Delete this ${TYPES[deleting.type].label.toLowerCase()}?`}
+          message={`${subjectOf(deleting) ? `${subjectOf(deleting)} · ` : ''}${money(deleting.amount)} will be deleted${deleting.type === 'sale' || deleting.type === 'purchase' ? ', with the money paid with it' : ''}. Balances will be corrected.`}
+          onCancel={() => setDeleting(null)}
+          onConfirm={removeEntry}
+          busy={deleteBusy}
         />
       )}
       {renderEditor()}

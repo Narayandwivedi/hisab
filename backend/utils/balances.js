@@ -16,6 +16,8 @@ const byId = (rows) => new Map(rows.map((row) => [String(row._id), row]));
 // Normal purchases: not a supplier bill made from a commission sale. Normal sale lines: no supplier on the line.
 const NORMAL_PURCHASE = { fromSale: null };
 const NORMAL_LINE = { "items.agent": null };
+// Sales / purchases with money received / paid at the time
+const PAID_WITH_BILL = { paidAmount: { $gt: 0 } };
 
 // Quantity and value of each item bought and sold (before tax). `lineMatch` filters the lines.
 const lineTotals = (Model, userId, match = {}, lineMatch = {}) =>
@@ -91,14 +93,17 @@ const sumBy = (Model, userId, groupField, valueField, match = {}) =>
 
 // Per party. balance > 0: they owe us (receivable). balance < 0: we owe them (payable).
 const partyBalances = async (userId) => {
-  const [parties, sales, purchases, receipts, payments] = await Promise.all([
+  const [parties, sales, purchases, receipts, payments, salePaid, purchasePaid] = await Promise.all([
     Party.find({ userId }).sort({ name: 1 }).lean(),
     sumBy(Sale, userId, "party", "totalAmount"),
     sumBy(Purchase, userId, "party", "totalAmount"),
     sumBy(Receipt, userId, "party", "amount"),
     sumBy(Payment, userId, "party", "amount"),
+    // Received / paid with the bill itself
+    sumBy(Sale, userId, "party", "paidAmount", PAID_WITH_BILL),
+    sumBy(Purchase, userId, "party", "paidAmount", PAID_WITH_BILL),
   ]);
-  const maps = [sales, purchases, receipts, payments].map(byId);
+  const maps = [sales, purchases, receipts, payments, salePaid, purchasePaid].map(byId);
   const get = (map, id) => toNumber(map.get(String(id))?.total);
 
   return parties.map((party) => {
@@ -106,29 +111,32 @@ const partyBalances = async (userId) => {
     const totals = {
       sales: get(maps[0], party._id),
       purchases: get(maps[1], party._id),
-      received: get(maps[2], party._id),
-      paid: get(maps[3], party._id),
+      received: get(maps[2], party._id) + get(maps[4], party._id),
+      paid: get(maps[3], party._id) + get(maps[5], party._id),
     };
     const balance = opening + totals.sales - totals.received - totals.purchases + totals.paid;
     return { ...party, ...totals, opening, balance: round2(balance) };
   });
 };
 
-// Per cash / bank account: opening + money received - money paid - expenses, +/- transfers
+// Per cash / bank account: opening + money received - money paid - expenses, +/- transfers.
+// Money received / paid with a sale / purchase counts too.
 const accountBalances = async (userId) => {
-  const [accounts, receipts, payments, expenses, transfersIn, transfersOut] = await Promise.all([
+  const [accounts, receipts, payments, expenses, transfersIn, transfersOut, salePaid, purchasePaid] = await Promise.all([
     Account.find({ userId }).sort({ isDefault: -1, name: 1 }).lean(),
     sumBy(Receipt, userId, "account", "amount"),
     sumBy(Payment, userId, "account", "amount"),
     sumBy(Expense, userId, "account", "totalAmount"),
     sumBy(AccountTransfer, userId, "toAccount", "amount"),
     sumBy(AccountTransfer, userId, "fromAccount", "amount"),
+    sumBy(Sale, userId, "account", "paidAmount", PAID_WITH_BILL),
+    sumBy(Purchase, userId, "account", "paidAmount", PAID_WITH_BILL),
   ]);
-  const [inMap, outMap, expenseMap, tInMap, tOutMap] = [receipts, payments, expenses, transfersIn, transfersOut].map(byId);
+  const [inMap, outMap, expenseMap, tInMap, tOutMap, saleMap, purchaseMap] = [receipts, payments, expenses, transfersIn, transfersOut, salePaid, purchasePaid].map(byId);
   const get = (map, id) => toNumber(map.get(String(id))?.total);
   return accounts.map((account) => {
-    const moneyIn = get(inMap, account._id) + get(tInMap, account._id);
-    const moneyOut = get(outMap, account._id) + get(expenseMap, account._id) + get(tOutMap, account._id);
+    const moneyIn = get(inMap, account._id) + get(tInMap, account._id) + get(saleMap, account._id);
+    const moneyOut = get(outMap, account._id) + get(expenseMap, account._id) + get(tOutMap, account._id) + get(purchaseMap, account._id);
     const openingBalance = toNumber(account.openingBalance);
     return {
       ...account,
@@ -140,4 +148,4 @@ const accountBalances = async (userId) => {
   });
 };
 
-module.exports = { itemStats, partyBalances, accountBalances, lineTotals, sumBy, commissionTotals, NORMAL_PURCHASE, NORMAL_LINE };
+module.exports = { itemStats, partyBalances, accountBalances, lineTotals, sumBy, commissionTotals, NORMAL_PURCHASE, NORMAL_LINE, PAID_WITH_BILL };

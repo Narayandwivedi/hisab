@@ -9,6 +9,8 @@ const KIND = {
   purchase: ['badge-orange', 'Purchase', 'PUR'],
   receipt: ['badge-green', 'Money received', 'REC'],
   payment: ['badge-red', 'Money paid', 'PAY'],
+  saleReceipt: ['badge-green', 'Received with sale', ''],
+  purchasePayment: ['badge-red', 'Paid with purchase', ''],
 };
 
 export default function PartyLedger() {

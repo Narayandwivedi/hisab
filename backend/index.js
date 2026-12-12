@@ -47,6 +47,7 @@ const start = async () => {
   await mongoose.connect(process.env.MONGODB_URI);
   console.log("MongoDB connected");
   await require("./utils/migrateSales")();
+  await require("./utils/migratePaidWithBill")();
   app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 };
 

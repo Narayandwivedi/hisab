@@ -23,13 +23,13 @@ const KIND = {
     // Non-GST "INV-0001", GST "INV-2026-27-0001": made by the backend
     label: (v) => v.invoiceNo || `INV-${v.invoiceNumber}`,
     subtitle: 'What you sold to customers', partyLabel: 'Customer', partyType: 'customer', rateField: 'saleRate',
-    nowLabel: 'Received now', nowHint: 'Money the customer paid with this sale. Saved in Money Received.',
+    nowLabel: 'Received now', nowHint: 'Money the customer paid with this sale. It stays on the sale (shown in Cash & Bank). Most customers pay upfront, so it starts at the full total.',
   },
   purchase: {
     url: '/purchases', title: 'Purchases', single: 'Purchase', prefix: 'PUR', numberField: 'purchaseNumber', dateField: 'purchaseDate',
     label: (v) => `PUR-${v.purchaseNumber}`,
     subtitle: 'What you bought, e.g. API credits from your provider', partyLabel: 'Supplier', partyType: 'supplier', rateField: 'purchaseRate',
-    nowLabel: 'Paid now', nowHint: 'Money you paid the supplier with this purchase. Saved in Money Paid.',
+    nowLabel: 'Paid now', nowHint: 'Money you paid the supplier with this purchase. It stays on the purchase (shown in Cash & Bank). Starts at the full total.',
   },
 };
 
@@ -80,15 +80,18 @@ const payStatus = (total, paid) => (paid <= 0 ? 'credit' : paid + 0.001 >= total
 
 function BalanceStrip({ label, total, paid, accountName }) {
   const left = round2(Math.max(0, total - paid));
+  const advance = round2(Math.max(0, paid - total));
   const status = PAY_STATUS[payStatus(total, paid)];
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-white/70 px-3 py-2 text-sm text-slate-600 ring-1 ring-inset ring-slate-200">
       <span className="flex items-center gap-2 font-semibold text-slate-800">
         {total > 0 && <span className={status.badge}>{status.label}</span>}
-        {total <= 0 ? '—' : left <= 0 ? 'Fully paid' : paid > 0 ? 'Part paid' : 'Not paid yet'}
+        {total <= 0 ? '—' : advance > 0 ? 'Fully paid + advance' : left <= 0 ? 'Fully paid' : paid > 0 ? 'Part paid' : 'Not paid yet'}
         {paid > 0 && accountName && <span className="font-normal text-slate-500">· {money(paid)} via {accountName}</span>}
       </span>
-      <span className="font-semibold">{label}: <span className={left > 0 ? 'text-amber-700' : 'text-emerald-700'}>{money(left)}</span></span>
+      {advance > 0
+        ? <span className="font-semibold">Advance (kept in party balance): <span className="text-blue-700">{money(advance)}</span></span>
+        : <span className="font-semibold">{label}: <span className={left > 0 ? 'text-amber-700' : 'text-emerald-700'}>{money(left)}</span></span>}
     </div>
   );
 }
@@ -118,6 +121,8 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
   // What was paid to each supplier separately (Money Paid), so the form can show what is still pending
   const [supplierPaidElsewhere, setSupplierPaidElsewhere] = useState({});
   const [loaded, setLoaded] = useState(!voucherId);
+  // New bill: the paid amount follows the total (most customers pay upfront) until it is typed in
+  const [paidTyped, setPaidTyped] = useState(Boolean(voucherId));
   // The bill's own number when editing ({ label, serialNo, isGst, financialYear })
   const [original, setOriginal] = useState(null);
   // The number it will get: a new bill, or a sale moved to the other series (GST switched / another financial year)
@@ -281,6 +286,13 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
       setSaving(false);
     }
   };
+
+  useEffect(() => {
+    if (paidTyped) return;
+    const full = totals.total > 0 ? String(round2(totals.total)) : '';
+    if (form.nowAmount !== full) setForm((f) => ({ ...f, nowAmount: full }));
+  }, [paidTyped, totals.total, form.nowAmount]);
+  const setPaid = (value) => { setPaidTyped(true); setForm((f) => ({ ...f, nowAmount: value })); };
 
   const isSale = kind === 'sale';
   const customerPaid = Number(form.nowAmount || 0);
@@ -452,8 +464,9 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
             </Field>
             <Field label={isSale ? 'Customer paid now' : 'Paid now'}>
               <div className="flex gap-2">
-                <MoneyInput value={form.nowAmount} onChange={(e) => setForm({ ...form, nowAmount: e.target.value })} className="font-semibold text-emerald-700" />
-                <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => setForm({ ...form, nowAmount: round2(totals.total) })}>Full</button>
+                <MoneyInput value={form.nowAmount} onChange={(e) => setPaid(e.target.value)} className="font-semibold text-emerald-700" />
+                <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => setPaid(String(round2(totals.total)))}>Full</button>
+                <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => setPaid('0')}>Credit</button>
               </div>
             </Field>
             {/* Which cash / bank account only matters when money moved */}
@@ -666,7 +679,7 @@ export default function Vouchers({ kind }) {
                   {v.nowAmount > 0 && v.nowAccountName && <div className="mt-0.5 text-slate-500">{kind === 'sale' ? 'in' : 'from'} {v.nowAccountName}</div>}
                   <div className="mt-1"><AttachmentLink file={kind === 'sale' ? v.paymentScreenshot : v.screenshot} label="Screenshot" /></div>
                 </td>
-                <td className="num">{v.pendingAmount > 0 ? <span className="badge-orange">{money(v.pendingAmount)}</span> : <span className="badge-green">{kind === 'sale' ? 'Received' : 'Paid'}</span>}</td>
+                <td className="num">{v.pendingAmount > 0 ? <span className="badge-orange">{money(v.pendingAmount)}</span> : v.advanceAmount > 0 ? <span className="badge-blue">{money(v.advanceAmount)} advance</span> : <span className="badge-green">{kind === 'sale' ? 'Received' : 'Paid'}</span>}</td>
                 <td>
                   {v.fromSale ? (
                     <Link to="/sales" className="flex justify-end pr-2 text-xs font-semibold text-primary-700 hover:underline" title="Made by a commission sale. Edit that sale.">Edit sale</Link>

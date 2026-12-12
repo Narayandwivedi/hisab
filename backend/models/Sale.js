@@ -36,6 +36,11 @@ const saleSchema = new mongoose.Schema(
     subtotal: { type: Number, default: 0 },
     taxAmount: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true, min: 0 },
+    // Money that moved when the bill was made, kept on the bill itself (no separate Received / Paid entry).
+    // Can be more than the total: the extra is an advance and stays in the party's balance.
+    paidAmount: { type: Number, default: 0, min: 0 },
+    // Cash / bank account it went through (null when nothing was paid)
+    account: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
     notes: { type: String, trim: true, default: "" },
     // Optional screenshot of the payment the customer made
     paymentScreenshot: { type: mongoose.Schema.Types.ObjectId, ref: "Attachment", default: null },

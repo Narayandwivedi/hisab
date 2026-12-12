@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { Plus, Pencil, Trash2, Search, Link2, Check, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, Check, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import api from '../utils/api';
 import { money, fmtDate, toInputDate } from '../utils/format';
 import { useApi, PageHeader, FormModal, ConfirmModal, Empty, DateFilter, Field, StatCard, FormSection } from '../components/ui';
@@ -196,8 +196,6 @@ export default function Money({ kind }) {
     }
   };
 
-  const fromBill = (r) => r.source !== 'manual';
-
   return (
     <>
       <PageHeader title={cfg.title} subtitle={cfg.subtitle}>
@@ -228,14 +226,10 @@ export default function Money({ kind }) {
                 <td className="max-w-[200px] truncate text-xs text-slate-500">{[r.reference, r.notes].filter(Boolean).join(' · ')}</td>
                 <td className={`num font-semibold ${kind === 'receipt' ? 'text-emerald-700' : 'text-rose-600'}`}>{money(r.amount)}</td>
                 <td>
-                  {fromBill(r) ? (
-                    <span className="flex justify-end pr-2 text-slate-400" title={`Made from the ${cfg.fromSource}. Edit that ${cfg.fromSource} to change it.`}><Link2 size={15} /></span>
-                  ) : (
-                    <div className="flex justify-end">
-                      <button type="button" className="icon-btn" onClick={() => setEditing(r)} aria-label="Edit"><Pencil size={15} /></button>
-                      <button type="button" className="icon-btn hover:text-rose-600" onClick={() => setDeleting(r)} aria-label="Delete"><Trash2 size={15} /></button>
-                    </div>
-                  )}
+                  <div className="flex justify-end">
+                    <button type="button" className="icon-btn" onClick={() => setEditing(r)} aria-label="Edit"><Pencil size={15} /></button>
+                    <button type="button" className="icon-btn hover:text-rose-600" onClick={() => setDeleting(r)} aria-label="Delete"><Trash2 size={15} /></button>
+                  </div>
                 </td>
               </tr>
             ))}

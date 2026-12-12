@@ -24,8 +24,15 @@ const summary = async (req, res) => {
     accountBalances(userId),
     sumField(Sale, userId, dateRange(req.query, "saleDate"), "totalAmount"),
     sumField(Purchase, userId, dateRange(req.query, "purchaseDate"), "totalAmount"),
-    sumField(Receipt, userId, dateRange(req.query, "receiptDate"), "amount"),
-    sumField(Payment, userId, dateRange(req.query, "paymentDate"), "amount"),
+    // Received / paid: separate entries plus what came with the sales / purchases
+    Promise.all([
+      sumField(Receipt, userId, dateRange(req.query, "receiptDate"), "amount"),
+      sumField(Sale, userId, dateRange(req.query, "saleDate"), "paidAmount"),
+    ]).then(([a, b]) => round2(a + b)),
+    Promise.all([
+      sumField(Payment, userId, dateRange(req.query, "paymentDate"), "amount"),
+      sumField(Purchase, userId, dateRange(req.query, "purchaseDate"), "paidAmount"),
+    ]).then(([a, b]) => round2(a + b)),
     lineTotals(Sale, userId, dateRange(req.query, "saleDate"), NORMAL_LINE),
     lineTotals(Purchase, userId, { ...NORMAL_PURCHASE, ...dateRange(req.query, "purchaseDate") }),
     Expense.aggregate([
@@ -104,6 +111,9 @@ const summary = async (req, res) => {
   });
 };
 
+// Money that came with a bill sits right after that bill on the same day
+const AFTER_BILL = new Set(["saleReceipt", "purchasePayment"]);
+
 // GET /api/reports/party/:id : every entry with the party, running balance (+ they owe us, - we owe them)
 const partyLedger = async (req, res) => {
   if (!isId(req.params.id)) throw new HttpError("Party not found", 404);
@@ -112,18 +122,21 @@ const partyLedger = async (req, res) => {
   const filter = { userId: req.userId, party: party._id };
 
   const [sales, purchases, receipts, payments] = await Promise.all([
-    Sale.find(filter).lean(),
-    Purchase.find(filter).lean(),
+    Sale.find(filter).populate("account", "name").lean(),
+    Purchase.find(filter).populate("account", "name").lean(),
     Receipt.find(filter).populate("account", "name").lean(),
     Payment.find(filter).populate("account", "name").lean(),
   ]);
 
   const rows = [
     ...sales.map((v) => ({ _id: v._id, kind: "sale", date: v.saleDate, number: v.invoiceNumber, label: v.invoiceNo, detail: v.items.map((l) => `${l.itemName}${l.vehicleNo ? ` (${l.vehicleNo})` : ""} × ${l.quantity}`).join(", "), debit: v.totalAmount, credit: 0 })),
+    // Received with the sale: right after the sale itself
+    ...sales.filter((v) => v.paidAmount > 0).map((v) => ({ _id: v._id, kind: "saleReceipt", date: v.saleDate, label: v.invoiceNo, detail: `Received with sale in ${v.account?.name || "account"}`, debit: 0, credit: v.paidAmount })),
+    ...purchases.filter((v) => v.paidAmount > 0).map((v) => ({ _id: v._id, kind: "purchasePayment", date: v.purchaseDate, label: `PUR-${v.purchaseNumber}`, detail: `Paid with purchase from ${v.account?.name || "account"}`, debit: v.paidAmount, credit: 0 })),
     ...payments.map((v) => ({ _id: v._id, kind: "payment", date: v.paymentDate, number: v.paymentNumber, detail: `Paid from ${v.account?.name || "account"}${v.notes ? ` · ${v.notes}` : ""}`, debit: v.amount, credit: 0 })),
     ...purchases.map((v) => ({ _id: v._id, kind: "purchase", date: v.purchaseDate, number: v.purchaseNumber, detail: v.items.map((l) => `${l.itemName}${l.vehicleNo ? ` (${l.vehicleNo})` : ""} × ${l.quantity}`).join(", "), debit: 0, credit: v.totalAmount })),
     ...receipts.map((v) => ({ _id: v._id, kind: "receipt", date: v.receiptDate, number: v.receiptNumber, detail: `Received in ${v.account?.name || "account"}${v.notes ? ` · ${v.notes}` : ""}`, debit: 0, credit: v.amount })),
-  ].sort((a, b) => new Date(a.date) - new Date(b.date));
+  ].sort((a, b) => new Date(a.date) - new Date(b.date) || AFTER_BILL.has(a.kind) - AFTER_BILL.has(b.kind));
 
   let balance = party.openingBalanceType === "payable" ? -toNumber(party.openingBalance) : toNumber(party.openingBalance);
   const opening = balance;
@@ -141,7 +154,9 @@ const accountLedger = async (req, res) => {
   const account = await Account.findOne({ _id: req.params.id, userId: req.userId }).lean();
   if (!account) throw new HttpError("Account not found", 404);
   const filter = { userId: req.userId, account: account._id };
-  const [receipts, payments, expenses, transfers] = await Promise.all([
+  const [sales, purchases, receipts, payments, expenses, transfers] = await Promise.all([
+    Sale.find({ ...filter, paidAmount: { $gt: 0 } }).populate("party", "name").lean(),
+    Purchase.find({ ...filter, paidAmount: { $gt: 0 } }).populate("party", "name").lean(),
     Receipt.find(filter).populate("party", "name").populate("sale", "invoiceNo").lean(),
     Payment.find(filter).populate("party", "name").populate("purchase", "purchaseNumber").lean(),
     Expense.find(filter).populate("expenseType", "name").lean(),
@@ -150,6 +165,18 @@ const accountLedger = async (req, res) => {
   ]);
 
   const all = [
+    ...sales.map((v) => ({
+      _id: v._id, kind: "sale", date: v.saleDate, createdAt: v.createdAt, number: v.invoiceNo,
+      party: v.party?.name || "",
+      notes: [`Received with sale (bill ${v.totalAmount.toLocaleString("en-IN")})`, v.notes].filter(Boolean).join(" · "),
+      moneyIn: v.paidAmount, moneyOut: 0,
+    })),
+    ...purchases.map((v) => ({
+      _id: v._id, kind: "purchase", date: v.purchaseDate, createdAt: v.createdAt, number: v.purchaseNumber,
+      party: v.party?.name || "",
+      notes: [`Paid with purchase (bill ${v.totalAmount.toLocaleString("en-IN")})`, v.notes].filter(Boolean).join(" · "),
+      moneyIn: 0, moneyOut: v.paidAmount,
+    })),
     ...receipts.map((v) => ({
       _id: v._id, kind: "receipt", date: v.receiptDate, createdAt: v.createdAt, number: v.receiptNumber,
       party: v.party?.name || "",
