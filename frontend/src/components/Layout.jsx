@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FileText, ShoppingCart, ArrowDownLeft, ArrowUpRight,
-  Boxes, Users, Landmark, Settings, LogOut, Menu, X, Code2, Ruler, Wallet, Tags, Mic, Activity,
+  Boxes, Users, Landmark, Settings, LogOut, Menu, X, Code2, Ruler, Wallet, Tags, Mic, Activity, Target,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import VoiceAssistant from './VoiceAssistant';
@@ -13,6 +13,7 @@ const navGroups = [
     items: [
       { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
       { to: '/activity', icon: Activity, label: 'Activity Center' },
+      { to: '/leads', icon: Target, label: 'Lead Management' },
     ],
   },
   {

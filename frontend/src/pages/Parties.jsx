@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { Plus, Pencil, Trash2, Search, User, Store, ArrowLeftRight, ScanText, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, User, Store, ArrowLeftRight, ScanText, Loader2, CheckCircle2, AlertTriangle, Sparkles } from 'lucide-react';
 import api from '../utils/api';
 import { money } from '../utils/format';
 import { useApi, PageHeader, FormModal, FormSection, ConfirmModal, Empty, Field } from '../components/ui';
 import StateSelect from '../components/StateSelect';
 import { shrinkImage } from '../components/FileAttach';
+import { PartyToOpportunity } from './Leads';
 import { stateName, stateOfGstin } from '../utils/gstStates';
 
 const blank = { name: '', type: 'customer', mobile: '', email: '', address: '', city: '', state: '', pincode: '', gstin: '', openingBalance: '', openingBalanceType: 'receivable' };
@@ -261,6 +262,8 @@ export default function Parties() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('all');
+  // A party you're not doing business with now, moved to Lead Management → Opportunities
+  const [toOpportunity, setToOpportunity] = useState(null);
 
   const rows = (data || []).filter((p) => (type === 'all' || p.type === type || p.type === 'both') && `${p.name} ${p.mobile}`.toLowerCase().includes(search.toLowerCase()));
 
@@ -298,7 +301,7 @@ export default function Parties() {
       <div className="table-wrap">
         <table className="table">
           <thead>
-            <tr><th>Name</th><th>Type</th><th className="num">Sales</th><th className="num">Purchases</th><th className="num">Balance</th><th className="w-20" /></tr>
+            <tr><th>Name</th><th>Type</th><th className="num">Sales</th><th className="num">Purchases</th><th className="num">Balance</th><th className="w-28" /></tr>
           </thead>
           <tbody>
             {rows.map((p) => (
@@ -313,6 +316,7 @@ export default function Parties() {
                 <td className="num"><BalanceText value={p.balance} /></td>
                 <td>
                   <div className="flex justify-end">
+                    {p.type !== 'supplier' && <button type="button" className="icon-btn hover:text-indigo-600" onClick={() => setToOpportunity(p)} title="Not in use now: move to Opportunities" aria-label="Move to Opportunities"><Sparkles size={15} /></button>}
                     <button type="button" className="icon-btn" onClick={() => setEditing(p)} aria-label="Edit"><Pencil size={15} /></button>
                     <button type="button" className="icon-btn hover:text-rose-600" onClick={() => setDeleting(p)} aria-label="Delete"><Trash2 size={15} /></button>
                   </div>
@@ -324,6 +328,7 @@ export default function Parties() {
         {!loading && !rows.length && <Empty text="No parties found" />}
       </div>
       {editing && <PartyForm initial={editing._id ? editing : null} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {toOpportunity && <PartyToOpportunity party={toOpportunity} onClose={() => setToOpportunity(null)} onSaved={() => setToOpportunity(null)} />}
       {deleting && <ConfirmModal title="Delete party?" message={`"${deleting.name}" will be deleted.`} onCancel={() => setDeleting(null)} onConfirm={remove} busy={busy} />}
     </>
   );

@@ -15,6 +15,7 @@ import Vouchers from './pages/Vouchers';
 import Money from './pages/Money';
 import Settings from './pages/Settings';
 import ActivityCenter from './pages/ActivityCenter';
+import Leads from './pages/Leads';
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
@@ -30,6 +31,7 @@ export default function App() {
       <Route element={<Protected><Layout /></Protected>}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/activity" element={<ActivityCenter />} />
+        <Route path="/leads" element={<Leads />} />
         <Route path="/sales"element={<Vouchers key="sale" kind="sale" />} />
         <Route path="/purchases" element={<Vouchers key="purchase" kind="purchase" />} />
         <Route path="/money-received" element={<Money key="receipt" kind="receipt" />} />
