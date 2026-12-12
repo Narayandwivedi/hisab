@@ -58,15 +58,25 @@ const NavItem = ({ to, icon: Icon, label }) => (
   </NavLink>
 );
 
-function Logo({ name }) {
+// Longer names get a slightly smaller font, so they take fewer lines
+const nameSize = (name) => {
+  if (name.length > 40) return 'text-[11px]';
+  if (name.length > 20) return 'text-xs';
+  return 'text-sm';
+};
+
+// The sidebar shows the full name on as many lines as it needs.
+// compact: the fixed-height phone top bar, which has room for two lines.
+function Logo({ name, compact = false }) {
+  const title = name || 'My Business';
   return (
-    <Link to="/" className="flex items-center gap-2.5">
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary-600 to-primary-800 text-white shadow-md shadow-primary-700/30">
+    <Link to="/" title={title} className="flex min-w-0 flex-1 items-center gap-2.5">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-600 to-primary-800 text-white shadow-md shadow-primary-700/30">
         <Code2 size={20} />
       </span>
-      <span className="min-w-0 leading-tight">
-        <span className="block truncate text-sm font-bold text-slate-900">{name || 'My Business'}</span>
-        <span className="block text-[11px] text-slate-500">Expense Management</span>
+      <span className="min-w-0 flex-1 leading-tight">
+        <span className={`wrap-anywhere font-bold leading-tight text-slate-900 ${nameSize(title)} ${compact ? 'line-clamp-2' : 'block'}`}>{title}</span>
+        <span className={`block text-[11px] leading-tight text-slate-500 ${compact ? 'truncate' : 'mt-0.5'}`}>Expense Management</span>
       </span>
     </Link>
   );
@@ -81,9 +91,10 @@ export default function Layout() {
 
   const content = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-4 pb-4 pt-5">
+      {/* Capped so an extremely long name scrolls here instead of pushing the menu off screen */}
+      <div className="flex max-h-[30vh] shrink-0 items-start justify-between gap-2 overflow-y-auto px-4 pb-4 pt-5">
         <Logo name={user?.name} />
-        <button type="button" className="icon-btn lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>
+        <button type="button" className="icon-btn shrink-0 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>
       </div>
       <div className="mx-5 h-px bg-slate-200" />
       <div className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
@@ -115,7 +126,7 @@ export default function Layout() {
 
       <nav className="fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-2 border-b border-slate-200 bg-white/85 px-3 backdrop-blur lg:hidden">
         <button type="button" className="icon-btn text-slate-700" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={22} /></button>
-        <div className="min-w-0 flex-1"><Logo name={user?.name} /></div>
+        <Logo name={user?.name} compact />
         <button
           type="button"
           onClick={() => window.dispatchEvent(new Event('voice:open'))}

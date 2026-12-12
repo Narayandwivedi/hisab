@@ -45,7 +45,8 @@ const financialYearOf = (date) => {
 const invoicePdfUrl = (saleId) => `${new URL(api.defaults.baseURL || '/api', window.location.origin).toString().replace(/\/+$/, '')}/sales/${saleId}/invoice-pdf`;
 
 // agent / costRate / vehicleNo: only for commission work on a sale (the supplier who does it, their rate, the customer's vehicle)
-const blankLine = () => ({ item: '', quantity: '', rate: '', taxRate: 0, agent: '', costRate: '', vehicleNo: '' });
+// A new line starts at quantity 1
+const blankLine = () => ({ item: '', quantity: 1, rate: '', taxRate: 0, agent: '', costRate: '', vehicleNo: '' });
 
 const lineCommission = (line) => round2(Number(line.quantity || 0) * (Number(line.rate || 0) - Number(line.costRate || 0)));
 
@@ -200,7 +201,6 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
       taxRate: item && usesGst ? item.taxRate : 0,
       // Commission work starts with the supplier's usual rate
       costRate: item?.isCommission ? item.purchaseRate : '',
-      quantity: item?.isCommission ? 1 : undefined,
     });
   };
 
@@ -305,59 +305,66 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
             </Field>
           </div>
           {isSale && (
-            <div className={`space-y-3 rounded-lg p-3 ring-1 ring-inset ${form.isGst ? 'bg-blue-50/60 ring-blue-200' : 'bg-white ring-slate-200'}`}>
-              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-slate-800">
-                <input type="checkbox" className="h-4 w-4 accent-primary-600" checked={form.isGst} onChange={(e) => setGst(e.target.checked)} />
-                GST sale
-                <span className="text-xs font-normal text-slate-500">{form.isGst ? 'GST added on each item, tax invoice' : 'No GST on this sale'}</span>
-              </label>
-              {form.isGst && !sellerStateCode && (
-                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                  Your business state is not set. Add it (or your GSTIN) in <Link to="/settings" className="font-semibold underline">Settings</Link> so the app knows when to charge CGST + SGST or IGST.
-                </p>
-              )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="GST Sale">
+                <label className={`input flex cursor-pointer items-center gap-2.5 ${form.isGst ? 'border-blue-300 bg-blue-50/60' : ''}`}>
+                  <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary-600" checked={form.isGst} onChange={(e) => setGst(e.target.checked)} aria-label="GST sale" />
+                  <span className="min-w-0 truncate text-slate-600">{form.isGst ? 'GST added on each item, tax invoice' : 'No GST on this sale'}</span>
+                </label>
+              </Field>
+              {/* On phones Notes goes last, so the GST details stay right under the GST tick */}
+              <Field label="Notes" className="order-last sm:order-none"><input className="input" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Optional" /></Field>
               {form.isGst && (
-                !form.party ? (
-                  <p className="text-xs text-slate-500">Pick the customer to fill in their GSTIN and address.</p>
-                ) : (
-                  <>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="Customer GSTIN" hint="Leave blank if unregistered. Saved on the customer too.">
-                        <input className="input uppercase" value={form.partyGstin} onChange={(e) => setPartyGstin(e.target.value)} placeholder="Unregistered / leave blank" maxLength={15} />
-                      </Field>
-                      <Field label="Customer state (place of supply)" required hint={gstinState ? 'Set by the GSTIN' : 'Where the customer is'}>
-                        <StateSelect value={placeOfSupply} onChange={(v) => setBilling('state', v)} locked={Boolean(gstinState)} required />
-                      </Field>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
-                      <Field label="Address line" required={needsFullAddress} className="col-span-2 sm:col-span-3">
-                        <input className="input" value={form.billing.address} onChange={(e) => setBilling('address', e.target.value)} placeholder={needsFullAddress ? 'Building, street, area' : 'Optional'} required={needsFullAddress} />
-                      </Field>
-                      <Field label="City" required={needsFullAddress} className="sm:col-span-2">
-                        <input className="input" value={form.billing.city} onChange={(e) => setBilling('city', e.target.value)} placeholder={needsFullAddress ? '' : 'Optional'} required={needsFullAddress} />
-                      </Field>
-                      <Field label="PIN" required={needsFullAddress}>
-                        <input className="input" value={form.billing.pincode} onChange={(e) => setBilling('pincode', e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder="6 digits" required={needsFullAddress} />
-                      </Field>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                      {placeOfSupply ? (
-                        <>
-                          <span className={interState ? 'badge-violet' : 'badge-green'}>{interState ? 'Inter-state · IGST' : 'Same state · CGST + SGST'}</span>
-                          <span>Place of supply: <b className="text-slate-800">{stateLabel(placeOfSupply)}</b>{sellerStateCode && <> · You: {stateName(sellerStateCode)}</>}</span>
-                        </>
-                      ) : <span className="badge-orange">Choose the customer's state</span>}
-                      <span className="text-slate-400">· {needsFullAddress ? (form.partyGstin ? 'Full address needed for a GSTIN customer' : `Full address needed from ${money(FULL_ADDRESS_FROM)} taxable value`) : 'Address optional below ' + money(FULL_ADDRESS_FROM)}. Saved on the customer too.</span>
-                    </div>
-                  </>
-                )
+                <div className="space-y-3 rounded-lg bg-blue-50/60 p-3 ring-1 ring-inset ring-blue-200 sm:col-span-2">
+                  {!sellerStateCode && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      Your business state is not set. Add it (or your GSTIN) in <Link to="/settings" className="font-semibold underline">Settings</Link> so the app knows when to charge CGST + SGST or IGST.
+                    </p>
+                  )}
+                  {!form.party ? (
+                    <p className="text-xs text-slate-500">Pick the customer to fill in their GSTIN and address.</p>
+                  ) : (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Customer GSTIN" hint="Leave blank if unregistered. Saved on the customer too.">
+                          <input className="input uppercase" value={form.partyGstin} onChange={(e) => setPartyGstin(e.target.value)} placeholder="Unregistered / leave blank" maxLength={15} />
+                        </Field>
+                        <Field label="Customer state (place of supply)" required hint={gstinState ? 'Set by the GSTIN' : 'Where the customer is'}>
+                          <StateSelect value={placeOfSupply} onChange={(v) => setBilling('state', v)} locked={Boolean(gstinState)} required />
+                        </Field>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+                        <Field label="Address line" required={needsFullAddress} className="col-span-2 sm:col-span-3">
+                          <input className="input" value={form.billing.address} onChange={(e) => setBilling('address', e.target.value)} placeholder={needsFullAddress ? 'Building, street, area' : 'Optional'} required={needsFullAddress} />
+                        </Field>
+                        <Field label="City" required={needsFullAddress} className="sm:col-span-2">
+                          <input className="input" value={form.billing.city} onChange={(e) => setBilling('city', e.target.value)} placeholder={needsFullAddress ? '' : 'Optional'} required={needsFullAddress} />
+                        </Field>
+                        <Field label="PIN" required={needsFullAddress}>
+                          <input className="input" value={form.billing.pincode} onChange={(e) => setBilling('pincode', e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" placeholder="6 digits" required={needsFullAddress} />
+                        </Field>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                        {placeOfSupply ? (
+                          <>
+                            <span className={interState ? 'badge-violet' : 'badge-green'}>{interState ? 'Inter-state · IGST' : 'Same state · CGST + SGST'}</span>
+                            <span>Place of supply: <b className="text-slate-800">{stateLabel(placeOfSupply)}</b>{sellerStateCode && <> · You: {stateName(sellerStateCode)}</>}</span>
+                          </>
+                        ) : <span className="badge-orange">Choose the customer's state</span>}
+                        <span className="text-slate-400">· {needsFullAddress ? (form.partyGstin ? 'Full address needed for a GSTIN customer' : `Full address needed from ${money(FULL_ADDRESS_FROM)} taxable value`) : 'Address optional below ' + money(FULL_ADDRESS_FROM)}. Saved on the customer too.</span>
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           )}
-          <div className={`grid gap-3 ${isSale ? '' : 'sm:grid-cols-2'}`}>
-            {!isSale && <Field label="Supplier bill / order no."><input className="input" value={form.supplierInvoice} onChange={(e) => setForm({ ...form, supplierInvoice: e.target.value })} placeholder="Optional" /></Field>}
-            <Field label="Notes"><input className="input" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Optional" /></Field>
-          </div>
+          {!isSale && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Supplier bill / order no."><input className="input" value={form.supplierInvoice} onChange={(e) => setForm({ ...form, supplierInvoice: e.target.value })} placeholder="Optional" /></Field>
+              <Field label="Notes"><input className="input" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Optional" /></Field>
+            </div>
+          )}
         </FormSection>
 
         <FormSection
@@ -439,7 +446,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
         </FormSection>
 
         <FormSection number={sections.payment} title={isSale ? 'Customer Payment' : 'Payment'} tone="indigo" hint={cfg.nowHint}>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className={`grid grid-cols-1 items-end gap-3 ${isSale ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
             <Field label={isSale ? 'Customer bill total (qty × customer rate)' : 'Bill total'}>
               <input className={COMPUTED_CLASS} value={money(totals.total)} readOnly tabIndex={-1} />
             </Field>
@@ -451,7 +458,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
             </Field>
             {/* Which cash / bank account only matters when money moved */}
             {customerPaid > 0 && (
-              <Field label={isSale ? 'Received in' : 'Paid from'}>
+              <Field label={isSale ? 'Received in' : 'Paid from'} className={isSale ? 'sm:col-span-2' : ''}>
                 <AccountSelect accounts={accounts.data} value={form.nowAccount} onChange={(e) => setForm({ ...form, nowAccount: e.target.value })} />
               </Field>
             )}
@@ -546,7 +553,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
             await items.reload();
             const index = newItemForLine;
             setNewItemForLine(null);
-            setLine(index, { item: item._id, rate: item[cfg.rateField], taxRate: item.taxRate, costRate: item.isCommission ? item.purchaseRate : '', quantity: item.isCommission ? 1 : undefined });
+            setLine(index, { item: item._id, rate: item[cfg.rateField], taxRate: item.taxRate, costRate: item.isCommission ? item.purchaseRate : '' });
           }}
         />
       )}
