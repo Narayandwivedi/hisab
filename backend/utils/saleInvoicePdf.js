@@ -176,14 +176,29 @@ const drawTableHeader = (doc, y, cols) => {
 
 const drawItemsTable = (doc, inv, startY) => {
   const cols = columns(inv.isGst);
+  const nameCol = cols.find((c) => c.key === "name");
   const x = PAGE.marginX;
   const width = PAGE.width - PAGE.marginX * 2;
-  const rowHeight = 22;
   let y = startY;
   drawTableHeader(doc, y, cols);
   y += 28;
 
   inv.items.forEach((item, index) => {
+    // Bill text (e.g. "Wallet Recharge : RC Verification"): one line, qty 1, priced at the line amount
+    const lump = Boolean(item.billText);
+    const cells = {
+      name: lump ? item.billText : item.vehicleNo ? `${item.itemName} (${item.vehicleNo})` : item.itemName,
+      hsn: item.hsnSac || "-",
+      qty: lump ? "1" : `${formatQty(item.quantity)}${item.unit ? ` ${item.unit}` : ""}`,
+      rate: formatCurrency(lump ? item.amount : item.rate),
+      gst: `${item.taxRate || 0}%`,
+      // Before GST on a GST sale (the column adds up to the subtotal)
+      amount: formatCurrency(inv.isGst ? item.amount : item.total),
+    };
+    // A long item name wraps onto a second line (at most two)
+    doc.font("Helvetica").fontSize(10);
+    const twoLines = doc.heightOfString(cells.name, { width: nameCol.w }) > 14;
+    const rowHeight = twoLines ? 34 : 22;
     if (y + rowHeight > 570) {
       doc.addPage({ margin: 0 });
       drawOuterFrame(doc);
@@ -191,18 +206,13 @@ const drawItemsTable = (doc, inv, startY) => {
       y = PAGE.marginY + 28;
     }
     doc.rect(x, y, width, rowHeight).fill(index % 2 === 0 ? "#ffffff" : BRAND.zebra);
-    const cells = {
-      name: item.vehicleNo ? `${item.itemName} (${item.vehicleNo})` : item.itemName,
-      hsn: item.hsnSac || "-",
-      qty: `${formatQty(item.quantity)}${item.unit ? ` ${item.unit}` : ""}`,
-      rate: formatCurrency(item.rate),
-      gst: `${item.taxRate || 0}%`,
-      // Before GST on a GST sale (the column adds up to the subtotal)
-      amount: formatCurrency(inv.isGst ? item.amount : item.total),
-    };
     doc.fillColor(BRAND.slate).font("Helvetica").fontSize(10);
     for (const c of cols) {
-      doc.text(cells[c.key], x + c.x, y + 6, { width: c.w, align: c.align, height: 12, ellipsis: true, lineBreak: false });
+      if (c.key === "name" && twoLines) {
+        doc.text(cells.name, x + c.x, y + 5, { width: c.w, align: c.align, height: 26, ellipsis: true });
+      } else {
+        doc.text(cells[c.key], x + c.x, y + (twoLines ? 12 : 6), { width: c.w, align: c.align, height: 12, ellipsis: true, lineBreak: false });
+      }
     }
     drawRule(doc, y + rowHeight, x, x + width, BRAND.line);
     y += rowHeight;

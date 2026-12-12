@@ -46,7 +46,12 @@ const invoicePdfUrl = (saleId) => `${new URL(api.defaults.baseURL || '/api', win
 
 // agent / costRate / vehicleNo: only for commission work on a sale (the supplier who does it, their rate, the customer's vehicle)
 // A new line starts at quantity 1
-const blankLine = () => ({ item: '', quantity: 1, rate: '', taxRate: 0, agent: '', costRate: '', vehicleNo: '' });
+const blankLine = () => ({ item: '', quantity: 1, rate: '', taxRate: 0, agent: '', costRate: '', vehicleNo: '', billText: '' });
+
+// GST sale of API calls: the bill shows one "Wallet Recharge" line (qty 1, the line amount) instead of the
+// number of calls. The calls are still recorded on the sale for stock, reports and profit.
+const isApiCallUnit = (item) => /^api\s*calls?$/i.test(String(item?.unit || '').trim());
+const walletText = (item) => `Wallet Recharge : ${item.name}`;
 
 const lineCommission = (line) => round2(Number(line.quantity || 0) * (Number(line.rate || 0) - Number(line.costRate || 0)));
 
@@ -171,6 +176,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
         lines: v.items.map((l) => ({
           item: String(l.item), quantity: l.quantity, rate: l.rate, taxRate: l.taxRate,
           agent: l.agent ? String(l.agent._id || l.agent) : '', costRate: l.costRate ?? '', vehicleNo: l.vehicleNo || '',
+          billText: l.billText || '',
         })),
       });
       setSupplierPaidElsewhere(Object.fromEntries((v.supplierBills || []).map((b) => [String(b.party?._id || b.party), round2(b.settledAmount - b.nowAmount)])));
@@ -206,6 +212,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
       taxRate: item && usesGst ? item.taxRate : 0,
       // Commission work starts with the supplier's usual rate
       costRate: item?.isCommission ? item.purchaseRate : '',
+      billText: kind === 'sale' && form.isGst && isApiCallUnit(item) ? walletText(item) : '',
     });
   };
 
@@ -218,7 +225,10 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
     ...f,
     isGst: on,
     partyGstin: on ? f.partyGstin || (parties.data || []).find((p) => p._id === f.party)?.gstin || '' : f.partyGstin,
-    lines: f.lines.map((l) => ({ ...l, taxRate: on ? itemMap.get(l.item)?.taxRate || 0 : 0 })),
+    lines: f.lines.map((l) => {
+      const item = itemMap.get(l.item);
+      return { ...l, taxRate: on ? item?.taxRate || 0 : 0, billText: on && isApiCallUnit(item) ? l.billText || walletText(item) : '' };
+    }),
   }));
 
   const totals = form.lines.reduce((t, l) => {
@@ -423,6 +433,25 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
                       {form.lines.length > 1 && <button type="button" className="icon-btn hover:text-rose-600" onClick={() => setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== index) }))} aria-label="Remove line"><X size={16} /></button>}
                     </div>
                   </div>
+                  {isSale && form.isGst && (line.billText || isApiCallUnit(item)) && (
+                    <div className="mt-2 rounded-lg bg-indigo-50/70 p-2 ring-1 ring-inset ring-indigo-100">
+                      <label className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-indigo-800">
+                        <span>Shown on the GST bill as</span>
+                        <span className="font-normal text-indigo-600">Qty 1 · {money(m.amount)} + GST{item?.hsnSac ? ` · HSN/SAC ${item.hsnSac}` : ''}</span>
+                      </label>
+                      <div className="flex gap-2">
+                        <input className="input" value={line.billText} onChange={(e) => setLine(index, { billText: e.target.value })} maxLength={150} placeholder={item ? walletText(item) : 'Wallet Recharge'} aria-label="Text on the bill" />
+                        {line.billText
+                          ? <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => setLine(index, { billText: '' })} title="Show the item and quantity on the bill instead">Show calls</button>
+                          : item && <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => setLine(index, { billText: walletText(item) })}>Wallet recharge</button>}
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {line.billText
+                          ? <>The bill shows this one line; {qty(Number(line.quantity || 0))} {item?.unit || 'calls'} are still recorded in the app.</>
+                          : <>The bill shows {item?.name || 'the item'} × {qty(Number(line.quantity || 0))}.</>}
+                      </p>
+                    </div>
+                  )}
                   {isSale && item?.isCommission && (
                     <div className="mt-2">
                       <Field label="Vehicle No." required hint={Number(line.quantity) > 1 ? 'More than one vehicle? Separate with commas' : undefined}>

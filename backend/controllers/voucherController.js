@@ -75,6 +75,10 @@ const buildLines = async (userId, rawLines, kind, noTax = false) => {
     const amount = round2(quantity * rate);
     const taxAmount = round2((amount * taxRate) / 100);
     const out = { item: item._id, itemName: item.name, unit: item.unit, hsnSac: item.hsnSac || "", quantity, rate, taxRate, amount, taxAmount, total: round2(amount + taxAmount) };
+    if (kind === "sale") {
+      const billText = String(line.billText || "").trim().slice(0, 150);
+      if (billText) out.billText = billText;
+    }
     if (kind === "sale" && item.isCommission) {
       if (!isId(line.agent) || !partyIds.has(String(line.agent))) throw new HttpError(`Line ${index + 1}: select the supplier who does "${item.name}"`);
       const costRate = toNumber(line.costRate, NaN);
