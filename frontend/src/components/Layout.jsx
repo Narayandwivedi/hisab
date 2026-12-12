@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FileText, ShoppingCart, ArrowDownLeft, ArrowUpRight,
@@ -58,12 +58,39 @@ const NavItem = ({ to, icon: Icon, label }) => (
   </NavLink>
 );
 
-// Longer names get a slightly smaller font, so they take fewer lines
-const nameSize = (name) => {
-  if (name.length > 40) return 'text-[11px]';
-  if (name.length > 20) return 'text-xs';
-  return 'text-sm';
-};
+// [font size, most lines] to try for the company name, best first.
+// The phone top bar is short, so there one line is tried before two.
+const NAME_FITS = [[18, 2], [17, 2], [16, 2], [15, 2]];
+const COMPACT_NAME_FITS = [[16, 1], [15, 1], [14, 1], [15, 2], [14, 2]];
+
+// The company name in the first of those sizes that fits its space without splitting a word.
+// Names too long even for the smallest size stay at that size and take more lines.
+function CompanyName({ name, compact }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    let live = true;
+    let lastWidth = 0;
+    const fit = () => {
+      if (!live || !el.clientWidth) return; // hidden on this screen size
+      lastWidth = el.clientWidth;
+      el.style.overflowWrap = 'normal'; // so a word that is too wide shows up as overflow
+      for (const [size, maxLines] of compact ? COMPACT_NAME_FITS : NAME_FITS) {
+        el.style.fontSize = `${size}px`;
+        const lines = Math.round(el.scrollHeight / parseFloat(getComputedStyle(el).lineHeight));
+        if (lines <= maxLines && el.scrollWidth <= el.clientWidth) break;
+      }
+      el.style.overflowWrap = '';
+    };
+    fit();
+    // Again when the space changes, and once the web font has loaded
+    const observer = new ResizeObserver(() => { if (el.clientWidth !== lastWidth) fit(); });
+    observer.observe(el);
+    document.fonts?.ready.then(fit);
+    return () => { live = false; observer.disconnect(); };
+  }, [name, compact]);
+  return <span ref={ref} className={`wrap-anywhere font-bold leading-[1.2] text-slate-900 ${compact ? 'line-clamp-2' : 'block'}`}>{name}</span>;
+}
 
 // The sidebar shows the full name on as many lines as it needs.
 // compact: the fixed-height phone top bar, which has room for two lines.
@@ -75,7 +102,7 @@ function Logo({ name, compact = false }) {
         <Code2 size={20} />
       </span>
       <span className="min-w-0 flex-1 leading-tight">
-        <span className={`wrap-anywhere font-bold leading-tight text-slate-900 ${nameSize(title)} ${compact ? 'line-clamp-2' : 'block'}`}>{title}</span>
+        <CompanyName name={title} compact={compact} />
         <span className={`block text-[11px] leading-tight text-slate-500 ${compact ? 'truncate' : 'mt-0.5'}`}>Expense Management</span>
       </span>
     </Link>
