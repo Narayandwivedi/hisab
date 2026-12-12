@@ -374,7 +374,6 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
             {form.lines.map((line, index) => {
               const item = itemMap.get(line.item);
               const m = lineMath(line);
-              const short = isSale && item?.trackStock && Number(line.quantity) > item.stock;
               return (
                 <div key={index} className="rounded-lg bg-white p-3 ring-1 ring-inset ring-slate-200">
                   <div className="grid grid-cols-12 gap-2">
@@ -414,7 +413,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
                   )}
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
                     <span>
-                      {item ? <>per {item.unit}{item.isCommission && <> · <span className="font-medium text-amber-700">Commission work{isSale ? `: customer rate ${money(Number(line.rate || 0))} − supplier rate ${money(Number(line.costRate || 0))} = our commission ${money(Number(line.rate || 0) - Number(line.costRate || 0))} each` : ''}</span></>}{item.isPurchased === false && <> · <span className="font-medium text-emerald-700">Own product, unlimited</span></>}{item.trackStock && <> · <span className={short ? 'font-semibold text-rose-600' : ''}>{qty(item.stock)} left{short ? ' — selling more than you have' : ''}</span></>}
+                      {item ? <>per {item.unit}{item.isCommission && <> · <span className="font-medium text-amber-700">Commission work{isSale ? `: customer rate ${money(Number(line.rate || 0))} − supplier rate ${money(Number(line.costRate || 0))} = our commission ${money(Number(line.rate || 0) - Number(line.costRate || 0))} each` : ''}</span></>}{item.isPurchased === false && <> · <span className="font-medium text-emerald-700">Own product, unlimited</span></>}{/* Stock is not checked on sales for now */}{!isSale && item.trackStock && <> · {qty(item.stock)} left</>}
                         {isSale && !item.isCommission && item.avgCost > 0 && line.rate !== '' && <> · cost {money(item.avgCost)}, profit {money((Number(line.rate) - item.avgCost) * Number(line.quantity || 0))}</>}</> : 'Pick an item'}
                     </span>
                     <span className="font-semibold text-slate-800">{money(m.total)}{m.taxAmount > 0 && <span className="font-normal text-slate-500"> (incl. GST {money(m.taxAmount)})</span>}</span>
