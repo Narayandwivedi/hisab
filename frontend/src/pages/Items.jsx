@@ -174,9 +174,12 @@ export function ItemForm({ initial, onClose, onSaved, purchaseOnly = false }) {
               </select>
             </Field>
             <Field label="HSN / SAC code">
-              <input className="input" value={form.hsnSac} onChange={(e) => set('hsnSac', e.target.value)} placeholder="998314" />
+              <input className="input tabular-nums" value={form.hsnSac} onChange={(e) => set('hsnSac', e.target.value.replace(/\D/g, '').slice(0, 8))} inputMode="numeric" placeholder="e.g. 998314" />
             </Field>
           </div>
+          <p className="-mt-1 text-[11px] text-slate-500">
+            Printed on GST invoices. Services use a SAC code (starts with 99, e.g. 998314 IT services, 998315 hosting); goods use an HSN code. 4, 6 or 8 digits. Confirm the right code with your CA.
+          </p>
 
           {form.source === 'resale' && (
             <>
@@ -272,7 +275,7 @@ export default function Items() {
                         ? <span className="badge-green">Own product</span>
                         : <span className="badge-orange">Bought &amp; resold</span>}
                     <span className={item.type === 'service' ? 'badge-violet' : 'badge-gray'}>{item.type === 'service' ? 'Service' : 'Goods'}</span>
-                    per {item.unit}{item.taxRate ? ` · GST ${item.taxRate}%` : ''}
+                    per {item.unit}{item.taxRate ? ` · GST ${item.taxRate}%` : ''}{item.hsnSac ? ` · HSN/SAC ${item.hsnSac}` : ''}
                   </div>
                 </td>
                 <td className="num">{item.isPurchased === false ? <span className="text-slate-300">—</span> : money(item.purchaseRate)}</td>

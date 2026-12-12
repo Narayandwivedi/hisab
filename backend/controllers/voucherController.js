@@ -74,7 +74,7 @@ const buildLines = async (userId, rawLines, kind, noTax = false) => {
     const taxRate = noTax ? 0 : Math.max(0, toNumber(line.taxRate ?? item.taxRate));
     const amount = round2(quantity * rate);
     const taxAmount = round2((amount * taxRate) / 100);
-    const out = { item: item._id, itemName: item.name, unit: item.unit, quantity, rate, taxRate, amount, taxAmount, total: round2(amount + taxAmount) };
+    const out = { item: item._id, itemName: item.name, unit: item.unit, hsnSac: item.hsnSac || "", quantity, rate, taxRate, amount, taxAmount, total: round2(amount + taxAmount) };
     if (kind === "sale" && item.isCommission) {
       if (!isId(line.agent) || !partyIds.has(String(line.agent))) throw new HttpError(`Line ${index + 1}: select the supplier who does "${item.name}"`);
       const costRate = toNumber(line.costRate, NaN);
@@ -445,10 +445,17 @@ const handlers = (kind) => {
       moneyByVoucher(cfg, req.userId, [voucher]),
     ]);
     const paid = money.get(String(voucher._id))?.settled || 0;
+    const sale = voucher.toObject();
+    // Sales saved before lines kept their HSN / SAC: use the item's code
+    const missing = sale.items.filter((l) => !l.hsnSac).map((l) => l.item);
+    if (missing.length) {
+      const codes = new Map((await Item.find({ userId: req.userId, _id: { $in: missing } }).select("hsnSac").lean()).map((i) => [String(i._id), i.hsnSac || ""]));
+      for (const line of sale.items) if (!line.hsnSac) line.hsnSac = codes.get(String(line.item)) || "";
+    }
     const fileName = `${voucher.invoiceNo}-${String(voucher.party?.name || "invoice").replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 60)}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="${fileName}"`);
-    await writeSaleInvoicePdf(res, { sale: voucher.toObject(), user, paid });
+    await writeSaleInvoicePdf(res, { sale, user, paid });
   };
 
   // Next number for a new bill. Sale: ?isGst=true|false&date=YYYY-MM-DD picks the series; also gives the serial no.

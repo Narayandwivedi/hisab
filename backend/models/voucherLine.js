@@ -6,6 +6,8 @@ const voucherLineSchema = new mongoose.Schema(
     item: { type: mongoose.Schema.Types.ObjectId, ref: "Item", required: true },
     itemName: { type: String, required: true, trim: true },
     unit: { type: String, trim: true, default: "" },
+    // HSN / SAC code of the item when the bill was made (printed on GST invoices)
+    hsnSac: { type: String, trim: true, default: "" },
     quantity: { type: Number, required: true, min: 0 },
     rate: { type: Number, required: true, min: 0 },
     taxRate: { type: Number, default: 0, min: 0 },

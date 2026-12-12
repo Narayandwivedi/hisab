@@ -150,14 +150,15 @@ const drawHeader = (doc, inv) => {
   return ruleY + 18;
 };
 
-// Column layout: GST sales get a GST % column
+// Column layout: GST sales get HSN / SAC and GST % columns
 const columns = (isGst) => (isGst
   ? [
-    { key: "name", label: "ITEM", x: 8, w: 170, align: "left" },
-    { key: "qty", label: "QUANTITY", x: 178, w: 66, align: "center" },
-    { key: "rate", label: "UNIT PRICE", x: 244, w: 86, align: "center" },
-    { key: "gst", label: "GST", x: 330, w: 70, align: "center" },
-    { key: "amount", label: "AMOUNT", x: 400, w: 119, align: "right" },
+    { key: "name", label: "ITEM", x: 8, w: 142, align: "left" },
+    { key: "hsn", label: "HSN/SAC", x: 150, w: 62, align: "center" },
+    { key: "qty", label: "QUANTITY", x: 212, w: 62, align: "center" },
+    { key: "rate", label: "UNIT PRICE", x: 274, w: 74, align: "center" },
+    { key: "gst", label: "GST", x: 348, w: 46, align: "center" },
+    { key: "amount", label: "AMOUNT", x: 394, w: 125, align: "right" },
   ]
   : [
     { key: "name", label: "ITEM", x: 8, w: 210, align: "left" },
@@ -192,6 +193,7 @@ const drawItemsTable = (doc, inv, startY) => {
     doc.rect(x, y, width, rowHeight).fill(index % 2 === 0 ? "#ffffff" : BRAND.zebra);
     const cells = {
       name: item.vehicleNo ? `${item.itemName} (${item.vehicleNo})` : item.itemName,
+      hsn: item.hsnSac || "-",
       qty: `${formatQty(item.quantity)}${item.unit ? ` ${item.unit}` : ""}`,
       rate: formatCurrency(item.rate),
       gst: `${item.taxRate || 0}%`,
