@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { Plus, Pencil, Trash2, Search, User, Store, ArrowLeftRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, User, Store, ArrowLeftRight, ScanText, Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import api from '../utils/api';
 import { money } from '../utils/format';
 import { useApi, PageHeader, FormModal, FormSection, ConfirmModal, Empty, Field } from '../components/ui';
 import StateSelect from '../components/StateSelect';
+import { shrinkImage } from '../components/FileAttach';
 import { stateName, stateOfGstin } from '../utils/gstStates';
 
 const blank = { name: '', type: 'customer', mobile: '', email: '', address: '', city: '', state: '', pincode: '', gstin: '', openingBalance: '', openingBalanceType: 'receivable' };
@@ -22,6 +23,83 @@ const OPENING_BALANCE_OPTIONS = [
   { value: 'payable', label: 'Payable · we owe them', hint: 'You have to pay the party this amount.' },
 ];
 
+const ROLE_LABEL = { certificate: 'GST certificate', seller: 'Seller on the bill', buyer: 'Buyer / Bill to' };
+
+// Upload a GST certificate or a GST bill: the party's name, GSTIN, state and address are read from it.
+// A bill has two businesses (seller and buyer), so then you pick which one is this party.
+function GstDocReader({ onRead }) {
+  const input = useRef(null);
+  const [reading, setReading] = useState(false);
+  const [choices, setChoices] = useState(null);
+  const [done, setDone] = useState(null);
+
+  const use = (b) => {
+    onRead(b);
+    setChoices(null);
+    setDone(b);
+  };
+
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) && file.type !== 'application/pdf') {
+      toast.error('Upload a photo, screenshot (JPG / PNG) or PDF');
+      return;
+    }
+    setReading(true);
+    setChoices(null);
+    setDone(null);
+    try {
+      const body = new FormData();
+      body.append('file', file.type === 'application/pdf' ? file : await shrinkImage(file));
+      const { businesses } = await api.post('/parties/read-gst', body, { headers: { 'Content-Type': 'multipart/form-data' } });
+      if (businesses.length === 1) use(businesses[0]);
+      else setChoices(businesses);
+    } catch (err) {
+      toast.error(err.message || 'Could not read that document');
+    } finally {
+      setReading(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border border-dashed border-indigo-300 bg-white/70 p-3">
+      <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden" onChange={pick} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-slate-800">Fill from GST certificate or bill</p>
+          <p className="text-[11px] text-slate-500">Upload a photo, screenshot or PDF. Name, GST number, state and address fill in automatically.</p>
+        </div>
+        <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => input.current?.click()} disabled={reading}>
+          {reading ? <><Loader2 size={14} className="animate-spin" /> Reading…</> : <><ScanText size={14} /> Upload GST doc</>}
+        </button>
+      </div>
+      {choices && (
+        <div className="mt-3 space-y-2">
+          <p className="text-xs font-semibold text-slate-700">This bill has {choices.length} businesses. Which one is this party?</p>
+          {choices.map((b, i) => (
+            <button key={i} type="button" onClick={() => use(b)} className="block w-full rounded-lg bg-white px-3 py-2 text-left ring-1 ring-inset ring-slate-200 transition hover:bg-indigo-50 hover:ring-indigo-300">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-slate-900">{b.name || 'No name'}</span>
+                {b.role && <span className="badge-gray">{ROLE_LABEL[b.role]}</span>}
+              </span>
+              <span className="block text-xs text-slate-500">{[b.gstin, b.city, stateName(b.state)].filter(Boolean).join(' · ') || 'No GSTIN'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {done && (
+        <div className="mt-2 space-y-1 text-xs">
+          <p className="flex items-center gap-1.5 font-medium text-emerald-700"><CheckCircle2 size={14} /> Filled from the document. Check the details before saving.</p>
+          {done.legalName && <p className="text-slate-500">Legal name: <b className="text-slate-700">{done.legalName}</b> (trade name used as party name)</p>}
+          {done.gstinUnclear && <p className="flex items-center gap-1.5 font-medium text-amber-700"><AlertTriangle size={14} /> The GST number could not be read clearly. Type it in.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const optional = <span className="text-xs font-normal text-slate-400">(optional)</span>;
 
 export function PartyForm({ initial, defaultType = 'customer', onClose, onSaved }) {
@@ -36,6 +114,12 @@ export function PartyForm({ initial, defaultType = 'customer', onClose, onSaved 
     const gstin = value.toUpperCase();
     setForm((f) => ({ ...f, gstin, state: stateOfGstin(gstin) || f.state }));
   };
+  // From an uploaded GST certificate / bill: only what was found replaces what is in the form
+  const fillFromDoc = (b) => setForm((f) => {
+    const next = { ...f };
+    for (const field of ['name', 'gstin', 'address', 'city', 'state', 'pincode']) if (b[field]) next[field] = b[field];
+    return next;
+  });
   const openingOption = OPENING_BALANCE_OPTIONS.find((o) => o.value === form.openingBalanceType);
 
   // Suppliers usually carry a payable balance, customers a receivable one
@@ -70,6 +154,7 @@ export function PartyForm({ initial, defaultType = 'customer', onClose, onSaved 
       submitLabel={initial?._id ? 'Update Party' : 'Save Party'}
     >
       <FormSection number={1} title="Party Details" tone="blue">
+        <GstDocReader onRead={fillFromDoc} />
         <div>
           <label className="label">Party type <span className="text-rose-500">*</span></label>
           <div className="grid grid-cols-3 gap-2">
