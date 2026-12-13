@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { Plus, Pencil, Trash2, X, Search, FileText, Receipt, CheckCircle2, Clock } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Search, FileText, Receipt, CheckCircle2, Clock, Paperclip } from 'lucide-react';
 import api from '../utils/api';
 import { money, qty, fmtDate, toInputDate, round2 } from '../utils/format';
-import FileAttach, { AttachmentLink } from '../components/FileAttach';
+import FileAttach, { openAttachment } from '../components/FileAttach';
 import { useApi, PageHeader, FormModal, FormSection, ConfirmModal, Empty, DateFilter, Field, StatCard } from '../components/ui';
 import { ItemForm } from './Items';
 import { PartyForm } from './Parties';
@@ -622,6 +622,46 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
   );
 }
 
+// Sales / purchases list: the first item, and "+N more" for the rest (all of them on hover)
+function ItemsCell({ lines }) {
+  const text = (l) => `${l.itemName}${l.vehicleNo ? ` (${l.vehicleNo})` : ''} × ${qty(l.quantity)}`;
+  const [first, ...rest] = lines;
+  if (!first) return <span className="text-slate-300">—</span>;
+  return (
+    <div className="text-sm text-slate-700" title={lines.map(text).join('\n')}>
+      <div className="truncate">{text(first)}</div>
+      {first.agent && <div className="truncate text-[11px] text-blue-700">via {first.agent.name} · earn {money(first.amount - first.costAmount)}</div>}
+      {rest.length > 0 && <div className="text-[11px] font-medium text-slate-400">+{rest.length} more item{rest.length > 1 ? 's' : ''}</div>}
+    </div>
+  );
+}
+
+// Sales / purchases list: one clear payment status and one short line under it
+function PaymentCell({ v, word }) {
+  const via = v.nowAmount > 0 && v.nowAccountName ? ` · ${v.nowAccountName}` : '';
+  let badge;
+  let line;
+  if (v.advanceAmount > 0) {
+    badge = <span className="badge-blue">Paid + advance</span>;
+    line = `${money(v.advanceAmount)} advance${via}`;
+  } else if (v.pendingAmount <= 0) {
+    badge = <span className="badge-green">Paid</span>;
+    line = v.nowAmount > 0 ? `In full${via}` : `${word[0].toUpperCase()}${word.slice(1)} later`;
+  } else if (v.settledAmount > 0) {
+    badge = <span className="badge-orange">{money(v.pendingAmount)} due</span>;
+    line = `${money(v.settledAmount)} ${word}${via}`;
+  } else {
+    badge = <span className="badge-gray">Credit</span>;
+    line = `${money(v.pendingAmount)} due`;
+  }
+  return (
+    <>
+      {badge}
+      <div className="mt-1 text-xs text-slate-500">{line}</div>
+    </>
+  );
+}
+
 export default function Vouchers({ kind }) {
   const cfg = KIND[kind];
   const [params, setParams] = useSearchParams();
@@ -676,52 +716,64 @@ export default function Vouchers({ kind }) {
 
       {error && <p className="mb-3 text-sm text-rose-600">{error}</p>}
       <div className="table-wrap">
-        <table className="table">
+        <table className="table min-w-[720px]">
           <thead>
-            <tr><th>No.</th><th>Date</th><th>{cfg.partyLabel}</th><th>Items</th><th className="num">Total</th><th>{kind === 'sale' ? 'Received now' : 'Paid now'}</th><th className="num">Pending</th><th className={kind === 'sale' ? 'w-28' : 'w-20'} /></tr>
+            <tr>
+              <th>{kind === 'sale' ? 'Invoice' : 'Purchase'}</th>
+              <th>{cfg.partyLabel}</th>
+              <th>Items</th>
+              <th className="num">Amount</th>
+              <th>Payment</th>
+              <th className="w-28" />
+            </tr>
           </thead>
           <tbody>
-            {rows.map((v) => (
-              <tr key={v._id}>
-                <td className="whitespace-nowrap font-semibold text-slate-900">{cfg.label(v)}{kind === 'sale' && (v.isGst || v.taxAmount > 0) && <span className="badge-violet ml-1.5">GST</span>}{kind === 'sale' && v.serialNo && <div className="text-xs font-normal text-slate-400">Sale #{v.serialNo}</div>}{v.fromSale && <div><Link to="/sales" className="badge-blue" title="Supplier bill made by a commission sale">From {v.fromSale.invoiceNo}</Link></div>}</td>
-                <td className="whitespace-nowrap">{fmtDate(v[cfg.dateField])}</td>
-                <td>{v.party?.name}</td>
-                <td className="max-w-[260px] text-xs text-slate-600">
-                  {v.items.map((l, i) => (
-                    <div key={i} className="truncate">
-                      {l.itemName}{l.vehicleNo && <span className="font-semibold text-slate-800"> ({l.vehicleNo})</span>} · {qty(l.quantity)} × {money(l.rate)}
-                      {l.agent && <span className="text-blue-700"> · via {l.agent.name}, earn {money(l.amount - l.costAmount)}</span>}
+            {rows.map((v) => {
+              const file = kind === 'sale' ? v.paymentScreenshot : v.screenshot;
+              const isGstSale = kind === 'sale' && (v.isGst || v.taxAmount > 0);
+              return (
+                <tr key={v._id}>
+                  <td className="whitespace-nowrap">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-semibold text-slate-900">{cfg.label(v)}</span>
+                      {isGstSale && <span className="rounded bg-violet-50 px-1 text-[10px] font-bold text-violet-700 ring-1 ring-inset ring-violet-200">GST</span>}
                     </div>
-                  ))}
-                </td>
-                <td className="num font-semibold">{money(v.totalAmount)}</td>
-                <td className="whitespace-nowrap text-xs">
-                  {(() => {
-                    const status = PAY_STATUS[payStatus(v.totalAmount, v.nowAmount)];
-                    return (
-                      <div className="flex items-center gap-1.5">
-                        <span className={status.badge}>{status.label}</span>
-                        {v.nowAmount > 0 && <span className="font-semibold tabular-nums text-emerald-700">{money(v.nowAmount)}</span>}
-                      </div>
-                    );
-                  })()}
-                  {v.nowAmount > 0 && v.nowAccountName && <div className="mt-0.5 text-slate-500">{kind === 'sale' ? 'in' : 'from'} {v.nowAccountName}</div>}
-                  <div className="mt-1"><AttachmentLink file={kind === 'sale' ? v.paymentScreenshot : v.screenshot} label="Screenshot" /></div>
-                </td>
-                <td className="num">{v.pendingAmount > 0 ? <span className="badge-orange">{money(v.pendingAmount)}</span> : v.advanceAmount > 0 ? <span className="badge-blue">{money(v.advanceAmount)} advance</span> : <span className="badge-green">{kind === 'sale' ? 'Received' : 'Paid'}</span>}</td>
-                <td>
-                  {v.fromSale ? (
-                    <Link to="/sales" className="flex justify-end pr-2 text-xs font-semibold text-primary-700 hover:underline" title="Made by a commission sale. Edit that sale.">Edit sale</Link>
-                  ) : (
-                    <div className="flex justify-end">
-                      {kind === 'sale' && <a href={invoicePdfUrl(v._id)} target="_blank" rel="noreferrer" className="icon-btn hover:text-primary-700" title="Invoice PDF" aria-label="Invoice PDF"><FileText size={15} /></a>}
-                      <button type="button" className="icon-btn" onClick={() => setEditing(v._id)} aria-label="Edit"><Pencil size={15} /></button>
-                      <button type="button" className="icon-btn hover:text-rose-600" onClick={() => setDeleting(v)} aria-label="Delete"><Trash2 size={15} /></button>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      {fmtDate(v[cfg.dateField])}{kind === 'sale' && v.serialNo ? <span className="text-slate-400"> · Sale #{v.serialNo}</span> : null}
                     </div>
-                  )}
-                </td>
-              </tr>
-            ))}
+                    {v.fromSale && <Link to="/sales" className="mt-0.5 inline-block text-[11px] font-semibold text-primary-700 hover:underline" title="Supplier bill made by a commission sale">From {v.fromSale.invoiceNo}</Link>}
+                  </td>
+                  <td>
+                    <div className="font-medium text-slate-800">{v.party?.name}</div>
+                    {v.party?.mobile && <div className="mt-0.5 text-xs text-slate-500">{v.party.mobile}</div>}
+                  </td>
+                  <td className="max-w-[240px]">
+                    <ItemsCell lines={v.items} />
+                  </td>
+                  <td className="num">
+                    <div className="font-semibold text-slate-900">{money(v.totalAmount)}</div>
+                    {v.taxAmount > 0 && <div className="mt-0.5 text-[11px] text-slate-400">incl. GST {money(v.taxAmount)}</div>}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    <PaymentCell v={v} word={kind === 'sale' ? 'received' : 'paid'} />
+                  </td>
+                  <td>
+                    <div className="flex items-center justify-end">
+                      {file?._id && <button type="button" className="icon-btn hover:text-primary-700" onClick={() => openAttachment(file)} title="Open screenshot" aria-label="Open screenshot"><Paperclip size={15} /></button>}
+                      {v.fromSale ? (
+                        <Link to="/sales" className="pl-1 text-xs font-semibold text-primary-700 hover:underline" title="Made by a commission sale. Edit that sale.">Edit sale</Link>
+                      ) : (
+                        <>
+                          {kind === 'sale' && <a href={invoicePdfUrl(v._id)} target="_blank" rel="noreferrer" className="icon-btn hover:text-primary-700" title="Invoice PDF" aria-label="Invoice PDF"><FileText size={15} /></a>}
+                          <button type="button" className="icon-btn" onClick={() => setEditing(v._id)} aria-label="Edit"><Pencil size={15} /></button>
+                          <button type="button" className="icon-btn hover:text-rose-600" onClick={() => setDeleting(v)} aria-label="Delete"><Trash2 size={15} /></button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {!loading && !rows.length && <Empty text={`No ${cfg.title.toLowerCase()} in this period`} />}
@@ -730,8 +782,8 @@ export default function Vouchers({ kind }) {
       {editing && <VoucherForm kind={kind} voucherId={editing === 'new' ? null : editing} onClose={close} onSaved={() => { close(); reload(); }} />}
       {deleting && (
         <ConfirmModal
-          title={`Delete ${cfg.prefix}-${deleting[cfg.numberField]}?`}
-          message={`This ${cfg.single.toLowerCase()} of ${money(deleting.totalAmount)} and its "${cfg.nowLabel.toLowerCase()}" entry will be deleted${deleting.items.some((l) => l.agent) ? ', along with the supplier bills of its commission work' : ''}. Money entered separately against it stays, just not linked to this bill.`}
+          title={`Delete ${cfg.label(deleting)}?`}
+          message={`This ${cfg.single.toLowerCase()} of ${money(deleting.totalAmount)} will be deleted, with the money ${kind === 'sale' ? 'received' : 'paid'} with it${deleting.items.some((l) => l.agent) ? ' and the supplier bills of its commission work' : ''}. Money entered separately against it stays, just not linked to this bill.`}
           onCancel={() => setDeleting(null)}
           onConfirm={remove}
           busy={busy}
