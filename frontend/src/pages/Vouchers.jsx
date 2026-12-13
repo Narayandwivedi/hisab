@@ -624,12 +624,15 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
 
 // Sales / purchases list: the first item, and "+N more" for the rest (all of them on hover)
 function ItemsCell({ lines }) {
-  const text = (l) => `${l.itemName}${l.vehicleNo ? ` (${l.vehicleNo})` : ''} × ${qty(l.quantity)}`;
+  const name = (l) => `${l.itemName}${l.vehicleNo ? ` (${l.vehicleNo})` : ''}`;
+  // "1,500 qty @ ₹3.50"
+  const qtyRate = (l) => `${qty(l.quantity)} qty @ ${money(l.rate)}`;
   const [first, ...rest] = lines;
   if (!first) return <span className="text-slate-300">—</span>;
   return (
-    <div className="text-sm text-slate-700" title={lines.map(text).join('\n')}>
-      <div className="truncate">{text(first)}</div>
+    <div className="text-sm text-slate-700" title={lines.map((l) => `${name(l)}: ${qtyRate(l)}`).join('\n')}>
+      <div className="truncate font-medium text-slate-800">{name(first)}</div>
+      <div className="truncate text-xs text-slate-500 tabular-nums">{qtyRate(first)}</div>
       {first.agent && <div className="truncate text-[11px] text-blue-700">via {first.agent.name} · earn {money(first.amount - first.costAmount)}</div>}
       {rest.length > 0 && <div className="text-[11px] font-medium text-slate-400">+{rest.length} more item{rest.length > 1 ? 's' : ''}</div>}
     </div>
