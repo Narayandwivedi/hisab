@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { Plus, Pencil, Trash2, X, Search, FileText, Receipt, CheckCircle2, Clock, Paperclip } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Search, FileText, Receipt, CheckCircle2, Clock, Paperclip, FileCheck2 } from 'lucide-react';
 import api from '../utils/api';
 import { money, qty, fmtDate, toInputDate, round2 } from '../utils/format';
 import FileAttach, { openAttachment } from '../components/FileAttach';
@@ -122,7 +122,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
   const accounts = useApi('/accounts');
   // supplierPaid: commission sale only, { supplierId: { amount, account } } paid upfront to each supplier
   // isGst / partyGstin: sale only. A GST sale carries GST on its lines and prints as a tax invoice.
-  const [form, setForm] = useState({ date: toInputDate(), party: '', supplierInvoice: '', notes: '', isGst: false, partyGstin: '', billing: blankBilling, nowAmount: '', nowAccount: '', supplierPaid: {}, attachment: null, lines: [blankLine()] });
+  const [form, setForm] = useState({ date: toInputDate(), party: '', supplierInvoice: '', notes: '', isGst: false, partyGstin: '', billing: blankBilling, nowAmount: '', nowAccount: '', supplierPaid: {}, attachment: null, invoiceFile: null, lines: [blankLine()] });
   // What was paid to each supplier separately (Money Paid), so the form can show what is still pending
   const [supplierPaidElsewhere, setSupplierPaidElsewhere] = useState({});
   const [loaded, setLoaded] = useState(!voucherId);
@@ -172,6 +172,8 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
         nowAccount: v.nowAccount || '',
         // Sale: the customer's payment screenshot. Purchase: the bill / payment screenshot.
         attachment: (kind === 'sale' ? v.paymentScreenshot : v.screenshot) || null,
+        // Purchase: the supplier's invoice
+        invoiceFile: v.invoiceFile || null,
         supplierPaid: Object.fromEntries((v.supplierBills || []).map((b) => [String(b.party?._id || b.party), { amount: b.nowAmount || '', account: b.nowAccount || '' }])),
         lines: v.items.map((l) => ({
           item: String(l.item), quantity: l.quantity, rate: l.rate, taxRate: l.taxRate,
@@ -277,6 +279,8 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
       // The file is uploaded already; send only its id
       body[kind === 'sale' ? 'paymentScreenshot' : 'screenshot'] = form.attachment?._id || null;
       delete body.attachment;
+      if (kind === 'purchase') body.invoiceFile = form.invoiceFile?._id || null;
+      else delete body.invoiceFile;
       if (kind === 'sale' && !form.isGst) body.items = body.items.map((l) => ({ ...l, taxRate: 0 }));
       if (kind !== 'sale') { delete body.isGst; delete body.partyGstin; }
       // Customer address for a GST sale (also saved on the party)
@@ -386,6 +390,15 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
               <Field label="Supplier bill / order no."><input className="input" value={form.supplierInvoice} onChange={(e) => setForm({ ...form, supplierInvoice: e.target.value })} placeholder="Optional" /></Field>
               <Field label="Notes"><input className="input" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Optional" /></Field>
             </div>
+          )}
+          {!isSale && (
+            <FileAttach
+              label="Supplier invoice"
+              hint="The bill / invoice the supplier gave you (PDF or photo)"
+              value={form.invoiceFile}
+              onChange={(f) => setForm((prev) => ({ ...prev, invoiceFile: f }))}
+              pdf
+            />
           )}
         </FormSection>
 
@@ -506,8 +519,8 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
             )}
           </div>
           <FileAttach
-            label={isSale ? 'Payment screenshot' : 'Screenshot'}
-            hint={isSale ? 'Screenshot of the payment the customer made (UPI, bank transfer ...)' : 'Supplier bill or payment screenshot'}
+            label="Payment screenshot"
+            hint={isSale ? 'Screenshot of the payment the customer made (UPI, bank transfer ...)' : 'Screenshot of the payment you made (UPI, bank transfer ...)'}
             value={form.attachment}
             onChange={(f) => setForm((prev) => ({ ...prev, attachment: f }))}
           />
@@ -722,12 +735,12 @@ export default function Vouchers({ kind }) {
         <table className="table min-w-[720px]">
           <thead>
             <tr>
-              <th>{kind === 'sale' ? 'Invoice' : 'Purchase'}</th>
+              <th>Date</th>
               <th>{cfg.partyLabel}</th>
               <th>Items</th>
               <th className="num">Amount</th>
               <th>Payment</th>
-              <th className="w-28" />
+              <th className="w-32" />
             </tr>
           </thead>
           <tbody>
@@ -737,12 +750,13 @@ export default function Vouchers({ kind }) {
               return (
                 <tr key={v._id}>
                   <td className="whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-semibold text-slate-900">{cfg.label(v)}</span>
+                    {/* Date first: it matters most; the number sits under it */}
+                    <div className="font-semibold text-slate-900">{fmtDate(v[cfg.dateField])}</div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                      <span>{cfg.label(v)}</span>
+                      {kind === 'sale' && v.serialNo ? <span className="text-slate-400">· Sale #{v.serialNo}</span> : null}
+                      {kind === 'purchase' && v.supplierInvoice ? <span className="text-slate-400">· Bill {v.supplierInvoice}</span> : null}
                       {isGstSale && <span className="rounded bg-violet-50 px-1 text-[10px] font-bold text-violet-700 ring-1 ring-inset ring-violet-200">GST</span>}
-                    </div>
-                    <div className="mt-0.5 text-xs text-slate-500">
-                      {fmtDate(v[cfg.dateField])}{kind === 'sale' && v.serialNo ? <span className="text-slate-400"> · Sale #{v.serialNo}</span> : null}
                     </div>
                     {v.fromSale && <Link to="/sales" className="mt-0.5 inline-block text-[11px] font-semibold text-primary-700 hover:underline" title="Supplier bill made by a commission sale">From {v.fromSale.invoiceNo}</Link>}
                   </td>
@@ -762,7 +776,8 @@ export default function Vouchers({ kind }) {
                   </td>
                   <td>
                     <div className="flex items-center justify-end">
-                      {file?._id && <button type="button" className="icon-btn hover:text-primary-700" onClick={() => openAttachment(file)} title="Open screenshot" aria-label="Open screenshot"><Paperclip size={15} /></button>}
+                      {v.invoiceFile?._id && <button type="button" className="icon-btn hover:text-primary-700" onClick={() => openAttachment(v.invoiceFile)} title="Open supplier invoice" aria-label="Open supplier invoice"><FileCheck2 size={15} /></button>}
+                      {file?._id && <button type="button" className="icon-btn hover:text-primary-700" onClick={() => openAttachment(file)} title="Open payment screenshot" aria-label="Open payment screenshot"><Paperclip size={15} /></button>}
                       {v.fromSale ? (
                         <Link to="/sales" className="pl-1 text-xs font-semibold text-primary-700 hover:underline" title="Made by a commission sale. Edit that sale.">Edit sale</Link>
                       ) : (
