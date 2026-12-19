@@ -7,6 +7,7 @@ export default function Login() {
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ name: '', mobile: '', email: '', password: '', login: '' });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
@@ -14,9 +15,16 @@ export default function Login() {
     e.preventDefault();
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       if (mode === 'login') await login(form.login, form.password);
-      else await register({ name: form.name, mobile: form.mobile, email: form.email, password: form.password });
+      else {
+        await register({ name: form.name, mobile: form.mobile, email: form.email, password: form.password });
+        // Back to Sign in with the new mobile number ready; only the password is left to type
+        setForm({ name: '', mobile: '', email: '', password: '', login: form.mobile.trim() });
+        setMode('login');
+        setNotice('Account created. Sign in with your password.');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -35,9 +43,10 @@ export default function Login() {
         <form onSubmit={submit} className="card space-y-4">
           <div className="flex rounded-lg bg-slate-100 p-1">
             {[['login', 'Sign in'], ['register', 'Create account']].map(([key, label]) => (
-              <button key={key} type="button" onClick={() => { setMode(key); setError(''); }} className={`flex-1 rounded-md py-1.5 text-sm font-semibold ${mode === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>{label}</button>
+              <button key={key} type="button" onClick={() => { setMode(key); setError(''); setNotice(''); }} className={`flex-1 rounded-md py-1.5 text-sm font-semibold ${mode === key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>{label}</button>
             ))}
           </div>
+          {notice && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
           {error && <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
           {mode === 'login' ? (
             <div>

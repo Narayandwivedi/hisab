@@ -13,7 +13,10 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !['/login'].includes(window.location.pathname) && !error.config?.url?.includes('/users/')) {
       window.location.href = '/login';
     }
-    return Promise.reject(new Error(error.response?.data?.message || error.message || 'Something went wrong'));
+    // No reply, or the dev proxy's empty 500 when the backend is down
+    const unreachable = !error.response || (error.response.status >= 500 && !error.response.data?.message);
+    if (unreachable) return Promise.reject(new Error('Cannot reach the server. Make sure the backend and MongoDB are running.'));
+    return Promise.reject(new Error(error.response.data?.message || error.message || 'Something went wrong'));
   }
 );
 

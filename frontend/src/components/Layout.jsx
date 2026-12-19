@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FileText, ShoppingCart, ArrowDownLeft, ArrowUpRight,
-  Boxes, Users, Landmark, Settings, LogOut, Menu, X, Code2, Ruler, Wallet, Tags, Mic, Activity,
+  Boxes, Users, Landmark, Settings, LogOut, Menu, X, Code2, Ruler, Wallet, Tags, Mic, Activity, FilePenLine, FolderOpen,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import VoiceAssistant from './VoiceAssistant';
@@ -18,6 +18,7 @@ const navGroups = [
   {
     label: 'Entries',
     items: [
+      { to: '/quotations', icon: FilePenLine, label: 'Quotation Maker' },
       { to: '/sales', icon: FileText, label: 'Sales' },
       { to: '/purchases', icon: ShoppingCart, label: 'Purchases' },
       { to: '/money-received', icon: ArrowDownLeft, label: 'Money Received' },
@@ -33,6 +34,12 @@ const navGroups = [
       { to: '/expense-types', icon: Tags, label: 'Expense Types' },
       { to: '/parties', icon: Users, label: 'Parties' },
       { to: '/accounts', icon: Landmark, label: 'Cash & Bank' },
+    ],
+  },
+  {
+    label: 'Files',
+    items: [
+      { to: '/documents', icon: FolderOpen, label: 'Document Management' },
     ],
   },
 ];

@@ -396,4 +396,8 @@ const writeSaleInvoicePdf = async (out, { sale, user, paid }) => {
   doc.end();
 };
 
-module.exports = { writeSaleInvoicePdf };
+module.exports = {
+  writeSaleInvoicePdf,
+  // Shared with the quotation PDF so both documents look alike
+  PAGE, BRAND, drawOuterFrame, drawRule, formatCurrency, formatQty, formatDate, amountInWords, logoBuffer,
+};

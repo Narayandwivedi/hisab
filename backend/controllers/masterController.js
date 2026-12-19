@@ -82,7 +82,7 @@ const deleteItem = async (req, res) => {
 };
 
 /* ---------- Parties ---------- */
-const PARTY_FIELDS = ["name", "type", "mobile", "email", "address", "city", "state", "pincode", "gstin", "openingBalance", "openingBalanceType"];
+const PARTY_FIELDS = ["name", "type", "contactPerson", "mobile", "email", "address", "city", "state", "pincode", "gstin", "openingBalance", "openingBalanceType"];
 
 const cleanParty = (body) => {
   const data = pick(body, PARTY_FIELDS);

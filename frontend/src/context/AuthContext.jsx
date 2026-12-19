@@ -20,8 +20,8 @@ export function AuthProvider({ children }) {
   };
 
   const register = async (data) => {
-    const res = await api.post('/users/register', data);
-    setUser(res.user);
+    // The account is created but not signed in: the Login page asks for the password next
+    return api.post('/users/register', data);
   };
 
   const logout = async () => {

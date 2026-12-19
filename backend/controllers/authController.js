@@ -9,6 +9,7 @@ const { HttpError } = require("../utils/helpers");
 const { isStateCode, stateName, stateOfGstin, sellerState } = require("../utils/gstStates");
 
 const GSTIN_RE = /^[0-9]{2}[A-Z0-9]{13}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const cookieOptions = () => {
   const production = process.env.NODE_ENV === "production";
@@ -43,7 +44,10 @@ const register = async (req, res) => {
   const password = String(req.body.password || "");
   if (!name || !mobile || !password) throw new HttpError("Business name, mobile number and password are required");
   if (password.length < 6) throw new HttpError("Password must be at least 6 characters");
-  if (await User.exists({ mobile })) throw new HttpError("This mobile number already has an account");
+  if (email && !EMAIL_RE.test(email)) throw new HttpError("Enter a valid email address");
+  if (await User.exists({ mobile })) throw new HttpError("This mobile number already has an account", 409);
+  // Email is also a sign-in id, so two accounts must not share one
+  if (email && (await User.exists({ email }))) throw new HttpError("This email already has an account", 409);
 
   const user = await User.create({ name, mobile, email, password: await bcrypt.hash(password, 10) });
   // Every account starts with a Cash account so money entries can be made straight away
@@ -51,13 +55,14 @@ const register = async (req, res) => {
   // ...and the usual units (API call, Licence, Month ...)
   await ensureDefaultUnits(user._id);
   await ensureDefaultExpenseTypes(user._id);
-  signIn(res, user);
-  res.status(201).json({ user: publicUser(user) });
+  // No session here: the new user signs in on the Login page
+  res.status(201).json({ message: "Account created. Please sign in.", user: publicUser(user) });
 };
 
 const login = async (req, res) => {
   const login = String(req.body.login || "").trim().toLowerCase();
   const password = String(req.body.password || "");
+  if (!login || !password) throw new HttpError("Enter your mobile number or email and your password");
   const user = await User.findOne({ $or: [{ mobile: login }, { email: login }] }).select("+password");
   if (!user || !(await bcrypt.compare(password, user.password))) throw new HttpError("Wrong mobile / email or password", 401);
   signIn(res, user);

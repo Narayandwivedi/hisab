@@ -109,7 +109,8 @@ const AccountSelect = ({ accounts, value, onChange }) => (
   </select>
 );
 
-export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
+// prefill: a new bill that starts filled in, e.g. a sale made from a quotation ({ party, notes, isGst, lines })
+export function VoucherForm({ kind, voucherId, onClose, onSaved, prefill = null }) {
   const cfg = KIND[kind];
   const { user } = useAuth();
   const items = useApi('/items');
@@ -117,7 +118,18 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
   const accounts = useApi('/accounts');
   // supplierPaid: commission sale only, { supplierId: { amount, account } } paid upfront to each supplier
   // isGst / partyGstin: sale only. A GST sale carries GST on its lines and prints as a tax invoice.
-  const [form, setForm] = useState({ date: toInputDate(), party: '', supplierInvoice: '', notes: '', isGst: false, partyGstin: '', billing: blankBilling, nowAmount: '', nowAccount: '', supplierPaid: {}, attachment: null, lines: [blankLine()] });
+  const [form, setForm] = useState(() => ({
+    date: toInputDate(), party: '', supplierInvoice: '', notes: '', isGst: false, partyGstin: '', billing: blankBilling, nowAmount: '', nowAccount: '', supplierPaid: {}, attachment: null, lines: [blankLine()],
+    ...(prefill ? { ...prefill, lines: prefill.lines?.length ? prefill.lines.map((l) => ({ ...blankLine(), ...l })) : [blankLine()] } : {}),
+  }));
+  // Prefilled party: once parties load, bring in its GSTIN and address as picking it would
+  const [prefillParty, setPrefillParty] = useState(prefill?.party || '');
+  useEffect(() => {
+    if (!prefillParty || !parties.data) return;
+    const party = parties.data.find((p) => p._id === prefillParty);
+    setForm((f) => (f.party === prefillParty ? { ...f, partyGstin: party?.gstin || '', billing: partyBilling(party) } : f));
+    setPrefillParty('');
+  }, [prefillParty, parties.data]);
   // What was paid to each supplier separately (Money Paid), so the form can show what is still pending
   const [supplierPaidElsewhere, setSupplierPaidElsewhere] = useState({});
   const [loaded, setLoaded] = useState(!voucherId);
@@ -276,10 +288,9 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
         // Only the suppliers still on the sale
         body.supplierPaid = Object.fromEntries([...supplierTotals.keys()].map((id) => [id, { amount: Number(form.supplierPaid[id]?.amount || 0), account: form.supplierPaid[id]?.account || defaultAccount }]));
       } else delete body.supplierPaid;
-      if (voucherId) await api.put(`${cfg.url}/${voucherId}`, body);
-      else await api.post(cfg.url, body);
+      const saved = voucherId ? await api.put(`${cfg.url}/${voucherId}`, body) : await api.post(cfg.url, body);
       toast.success(`${cfg.single} saved`);
-      onSaved();
+      onSaved(saved);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -463,11 +474,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved }) {
               <input className={COMPUTED_CLASS} value={money(totals.total)} readOnly tabIndex={-1} />
             </Field>
             <Field label={isSale ? 'Customer paid now' : 'Paid now'}>
-              <div className="flex gap-2">
-                <MoneyInput value={form.nowAmount} onChange={(e) => setPaid(e.target.value)} className="font-semibold text-emerald-700" />
-                <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => setPaid(String(round2(totals.total)))}>Full</button>
-                <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => setPaid('0')}>Credit</button>
-              </div>
+              <MoneyInput value={form.nowAmount} onChange={(e) => setPaid(e.target.value)} className="font-semibold text-emerald-700" />
             </Field>
             {/* Which cash / bank account only matters when money moved */}
             {customerPaid > 0 && (

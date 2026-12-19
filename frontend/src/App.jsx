@@ -12,6 +12,8 @@ import PartyLedger from './pages/PartyLedger';
 import Accounts from './pages/Accounts';
 import AccountLedger from './pages/AccountLedger';
 import Vouchers from './pages/Vouchers';
+import Quotations from './pages/Quotations';
+import Documents from './pages/Documents';
 import Money from './pages/Money';
 import Settings from './pages/Settings';
 import ActivityCenter from './pages/ActivityCenter';
@@ -30,6 +32,7 @@ export default function App() {
       <Route element={<Protected><Layout /></Protected>}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/activity" element={<ActivityCenter />} />
+        <Route path="/quotations" element={<Quotations />} />
         <Route path="/sales"element={<Vouchers key="sale" kind="sale" />} />
         <Route path="/purchases" element={<Vouchers key="purchase" kind="purchase" />} />
         <Route path="/money-received" element={<Money key="receipt" kind="receipt" />} />
@@ -42,6 +45,7 @@ export default function App() {
         <Route path="/parties/:id" element={<PartyLedger />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:id" element={<AccountLedger />} />
+        <Route path="/documents" element={<Documents />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
