@@ -5,6 +5,9 @@ const express = require("express");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const mongoose = require("mongoose");
+// Before any model is loaded: it adds the activity log hooks to every model
+require("./utils/activityLog").install();
+const requestContext = require("./utils/requestContext");
 
 const app = express();
 const PORT = process.env.PORT || 5002;
@@ -17,6 +20,8 @@ app.use(cors({ origin: origins, credentials: true }));
 app.use(cookieParser());
 // 1 MB so a business logo (sent as an image data URL) fits
 app.use(express.json({ limit: "1mb" }));
+// Who is making each request (account, IP, device), for the activity log
+app.use(requestContext.track);
 
 app.get("/", (req, res) => res.json({ message: "Backend is running" }));
 
@@ -35,6 +40,7 @@ app.use("/api/reports", require("./routes/reportRoutes"));
 app.use("/api/voice", require("./routes/voiceRoutes"));
 app.use("/api/attachments", require("./routes/attachmentRoutes"));
 app.use("/api/leads", require("./routes/leadRoutes"));
+app.use("/api/activity-log", require("./routes/activityLogRoutes"));
 
 // Anything thrown inside a route ends here
 app.use((err, req, res, next) => {

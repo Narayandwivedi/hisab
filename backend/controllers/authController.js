@@ -6,6 +6,7 @@ const { AUTH_COOKIE_NAME } = require("../middleware/auth");
 const { ensureDefaultUnits } = require("./unitController");
 const { ensureDefaultExpenseTypes } = require("./expenseController");
 const { HttpError } = require("../utils/helpers");
+const { recordActivity } = require("../utils/activityLog");
 const { isStateCode, stateName, stateOfGstin, sellerState } = require("../utils/gstStates");
 
 const GSTIN_RE = /^[0-9]{2}[A-Z0-9]{13}$/;
@@ -59,12 +60,24 @@ const login = async (req, res) => {
   const login = String(req.body.login || "").trim().toLowerCase();
   const password = String(req.body.password || "");
   const user = await User.findOne({ $or: [{ mobile: login }, { email: login }] }).select("+password");
-  if (!user || !(await bcrypt.compare(password, user.password))) throw new HttpError("Wrong mobile / email or password", 401);
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    // A wrong password on a real account is worth knowing about
+    if (user) recordActivity(req, { userId: user._id, action: "login_failed", entityName: user.name, summary: `Wrong password tried for ${login}` });
+    throw new HttpError("Wrong mobile / email or password", 401);
+  }
   signIn(res, user);
+  recordActivity(req, { userId: user._id, action: "login", entityName: user.name, summary: "Signed in" });
   res.json({ user: publicUser(user) });
 };
 
 const logout = (req, res) => {
+  // Not behind the auth middleware: read the account from the cookie, if it is still valid
+  try {
+    const token = req.cookies?.[AUTH_COOKIE_NAME];
+    if (token) recordActivity(req, { userId: jwt.verify(token, process.env.JWT_SECRET).id, action: "logout", summary: "Signed out" });
+  } catch {
+    // expired or no session: nothing to log
+  }
   res.clearCookie(AUTH_COOKIE_NAME, { ...cookieOptions(), maxAge: undefined });
   res.json({ message: "Signed out" });
 };

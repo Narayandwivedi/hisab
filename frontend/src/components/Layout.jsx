@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import VoiceAssistant from './VoiceAssistant';
+import ActivityLog from './ActivityLog';
 
 const navGroups = [
   {
@@ -172,6 +173,7 @@ export default function Layout() {
       </main>
 
       <VoiceAssistant />
+      <ActivityLog />
     </div>
   );
 }

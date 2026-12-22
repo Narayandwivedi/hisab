@@ -8,6 +8,7 @@ const auth = (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.userId = decoded.id;
+    if (req.activityContext) req.activityContext.userId = decoded.id;
     return next();
   } catch {
     return res.status(401).json({ message: "Session expired. Please sign in again" });
