@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, FileText, ShoppingCart, ArrowDownLeft, ArrowUpRight,
-  Boxes, Users, Landmark, Settings, LogOut, Menu, X, Code2, Ruler, Wallet, Tags, Mic, Activity, Target, FilePenLine, FolderOpen,
+  Boxes, Users, Landmark, Settings, LogOut, Menu, X, Code2, Ruler, Wallet, Tags, Mic, Activity, Target, FilePenLine, FolderOpen, StickyNote,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import VoiceAssistant from './VoiceAssistant';
@@ -42,6 +42,7 @@ const navGroups = [
     label: 'Files',
     items: [
       { to: '/documents', icon: FolderOpen, label: 'Document Management' },
+      { to: '/notes', icon: StickyNote, label: 'Notes' },
     ],
   },
 ];

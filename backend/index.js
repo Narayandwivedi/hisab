@@ -51,6 +51,7 @@ app.use("/api/attachments", require("./routes/attachmentRoutes"));
 app.use("/api/leads", require("./routes/leadRoutes"));
 app.use("/api/activity-log", require("./routes/activityLogRoutes"));
 app.use("/api/documents", require("./routes/documentRoutes"));
+app.use("/api/notes", require("./routes/noteRoutes"));
 app.use("/api/public/documents", require("./routes/publicDocumentRoutes"));
 
 // Anything thrown inside a route ends here

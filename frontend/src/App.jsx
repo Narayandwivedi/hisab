@@ -14,6 +14,7 @@ import AccountLedger from './pages/AccountLedger';
 import Vouchers from './pages/Vouchers';
 import Quotations from './pages/Quotations';
 import Documents from './pages/Documents';
+import Notes from './pages/Notes';
 import Money from './pages/Money';
 import Settings from './pages/Settings';
 import ActivityCenter from './pages/ActivityCenter';
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:id" element={<AccountLedger />} />
         <Route path="/documents" element={<Documents />} />
+        <Route path="/notes" element={<Notes />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
