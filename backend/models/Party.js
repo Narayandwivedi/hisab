@@ -6,6 +6,8 @@ const partySchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     // customer: we sell to them. supplier: we buy from them (e.g. the API provider). both: either way.
     type: { type: String, enum: ["customer", "supplier", "both"], default: "customer" },
+    // Who to talk to at a company (used on quotations)
+    contactPerson: { type: String, trim: true, default: "" },
     mobile: { type: String, trim: true, default: "" },
     email: { type: String, trim: true, lowercase: true, default: "" },
     // Address line (building, street, area). City, state and PIN are kept apart: a GST sale needs the state.

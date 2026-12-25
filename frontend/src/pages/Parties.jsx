@@ -10,7 +10,7 @@ import { shrinkImage } from '../components/FileAttach';
 import { PartyToOpportunity } from './Leads';
 import { stateName, stateOfGstin } from '../utils/gstStates';
 
-const blank = { name: '', type: 'customer', mobile: '', email: '', address: '', city: '', state: '', pincode: '', gstin: '', openingBalance: '', openingBalanceType: 'receivable' };
+const blank = { name: '', type: 'customer', contactPerson: '', mobile: '', email: '', address: '', city: '', state: '', pincode: '', gstin: '', openingBalance: '', openingBalanceType: 'receivable' };
 const TYPE_BADGE = { customer: ['badge-blue', 'Customer'], supplier: ['badge-orange', 'Supplier'], both: ['badge-violet', 'Both'] };
 
 const TYPE_OPTIONS = [
@@ -186,6 +186,9 @@ export function PartyForm({ initial, defaultType = 'customer', onClose, onSaved 
           </Field>
           <Field label="Mobile number" className="sm:col-span-2">
             <input className="input" type="tel" value={form.mobile} onChange={(e) => set('mobile', e.target.value.replace(/[^\d+ ]/g, ''))} inputMode="tel" maxLength={15} placeholder="10 digits" autoComplete="off" />
+          </Field>
+          <Field label="Contact person" className="sm:col-span-5">
+            <input className="input" value={form.contactPerson || ''} onChange={(e) => set('contactPerson', e.target.value)} placeholder="Optional, e.g. the owner or manager" autoComplete="off" />
           </Field>
         </div>
       </FormSection>
