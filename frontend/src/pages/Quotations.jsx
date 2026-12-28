@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
@@ -100,6 +100,11 @@ const lineMath = (line) => {
   return { gross, discountAmount, amount, taxAmount, total: round2(amount + taxAmount) };
 };
 
+// The wheel over a focused number field changes its value instead of scrolling: let go of the field first
+const releaseNumberField = (e) => {
+  if (e.target.type === 'number' && e.target === document.activeElement) e.target.blur();
+};
+
 const COMPUTED_CLASS = 'input bg-blue-50/70 font-semibold tabular-nums';
 
 function MoneyInput({ value, onChange, className = '', ...rest }) {
@@ -117,8 +122,9 @@ const BTN_PRIMARY = `inline-flex items-center justify-center gap-2 rounded-xl ${
 const BTN_SOFT = 'inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#0b1f3a] transition hover:border-blue-300 hover:bg-blue-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 disabled:opacity-50';
 // Fields inside the editor: white, subtle blue borders, navy labels
 const EDITOR_FIELDS = '[&_.input]:border-blue-200 [&_.input:hover]:border-blue-300 [&_.input:focus]:border-blue-600 [&_.input:focus]:ring-blue-600/15 [&_.label]:text-[#1b2c4a]';
-// Products table columns (desktop): # · name & description · HSN · qty · unit · rate · disc · GST · taxable · GST amt · total · remove
-const LINE_GRID = 'lg:grid-cols-[2rem_minmax(0,2.8fr)_5.25rem_4rem_5rem_minmax(0,1.35fr)_3.75rem_4.5rem_minmax(0,0.95fr)_minmax(0,0.85fr)_minmax(0,1fr)_2rem]';
+// Products table columns (desktop): # · name & description · HSN · qty · unit · rate · disc · GST · remove.
+// The computed amounts sit on a second line, beside the description.
+const LINE_GRID = 'lg:grid-cols-[1.75rem_minmax(0,1fr)_5.25rem_4rem_5rem_8rem_3.75rem_4.5rem_1.75rem]';
 // Computed amount in a table row: plain right-aligned text on desktop
 const ROW_AMOUNT = `${COMPUTED_CLASS} lg:border-transparent! lg:bg-transparent lg:px-1 lg:text-right lg:shadow-none lg:ring-0!`;
 
@@ -181,11 +187,13 @@ function ProductSelect({ value, options, onChange, label = 'Product / Business',
     place();
     const outside = (e) => { if (!panel.current?.contains(e.target) && !button.current?.contains(e.target)) setOpen(false); };
     document.addEventListener('mousedown', outside);
-    window.addEventListener('scroll', place, true);
+    // Follows the button when the form scrolls; scrolling the list itself moves nothing
+    const onScroll = (e) => { if (!panel.current?.contains(e.target)) place(); };
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', place);
     return () => {
       document.removeEventListener('mousedown', outside);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', place);
     };
   }, [open]);
@@ -278,6 +286,92 @@ function ProductSelect({ value, options, onChange, label = 'Product / Business',
   );
 }
 
+// One product line. Memoised: typing in a line (or any other field) redraws only what changed.
+const LineRow = memo(function LineRow({ line, index, removable, onChange, onItemName, onRemove }) {
+  const m = lineMath(line);
+  return (
+    <div className={`grid grid-cols-12 gap-2 p-3 transition-colors lg:items-start lg:px-3 lg:py-2.5 ${LINE_GRID} ${index % 2 ? 'bg-sky-50/50' : 'bg-white'} hover:bg-blue-50/50`}>
+      {/* Phone / tablet: item heading with remove */}
+      <div className="col-span-12 flex items-center justify-between lg:hidden">
+        <span className="inline-flex items-center gap-2 text-xs font-bold text-blue-800"><span className={`flex h-5 w-5 items-center justify-center rounded-md text-[10px] text-white ${NAVY_GRADIENT}`}>{index + 1}</span>Item {index + 1}</span>
+        {removable && <button type="button" className="icon-btn -my-1 hover:bg-rose-50 hover:text-rose-600" onClick={() => onRemove(index)} aria-label={`Remove item ${index + 1}`}><X size={16} /></button>}
+      </div>
+      {/* Desktop: row number */}
+      <div className="hidden h-10 items-center justify-center lg:col-span-1 lg:flex">
+        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-xs font-bold text-blue-800 ring-1 ring-inset ring-blue-100">{index + 1}</span>
+      </div>
+      <div className="col-span-12 space-y-1.5 lg:col-span-1 lg:row-span-2">
+        <label className="label lg:hidden">Product / Service Name</label>
+        <input className="input font-medium" list="quotation-items" value={line.itemName} onChange={(e) => onItemName(index, e.target.value)} placeholder="e.g. CrusherBook annual licence" aria-label="Product / Service Name" />
+        <input className="input min-h-[2.25rem] py-1.5 text-xs" value={line.description} onChange={(e) => onChange(index, { description: e.target.value })} placeholder="Description (optional): modules, features, period…" aria-label="Description" />
+      </div>
+      <div className="col-span-6 sm:col-span-4 lg:col-span-1">
+        <label className="label lg:hidden">HSN / SAC</label>
+        <input className="input" value={line.hsnSac} onChange={(e) => onChange(index, { hsnSac: e.target.value })} placeholder="998314" aria-label="HSN / SAC" />
+      </div>
+      <div className="col-span-6 sm:col-span-4 lg:col-span-1">
+        <label className="label lg:hidden">Quantity</label>
+        <input className="input tabular-nums lg:px-2 lg:text-right" type="number" step="any" min="0" value={line.quantity} onChange={(e) => onChange(index, { quantity: e.target.value })} aria-label="Quantity" />
+      </div>
+      <div className="col-span-6 sm:col-span-4 lg:col-span-1">
+        <label className="label lg:hidden">Unit</label>
+        <input className="input lg:px-2" list="quotation-units" value={line.unit} onChange={(e) => onChange(index, { unit: e.target.value })} aria-label="Unit" />
+      </div>
+      <div className="col-span-6 sm:col-span-4 lg:col-span-1">
+        <label className="label lg:hidden">Rate</label>
+        <MoneyInput value={line.rate} onChange={(e) => onChange(index, { rate: e.target.value })} className="lg:text-right" aria-label="Rate" />
+      </div>
+      <div className="col-span-6 sm:col-span-4 lg:col-span-1">
+        <label className="label lg:hidden">Discount %</label>
+        <input className="input tabular-nums lg:px-2 lg:text-right" type="number" step="any" min="0" max="100" value={line.discount} onFocus={(e) => e.target.select()} onChange={(e) => onChange(index, { discount: e.target.value })} aria-label="Discount %" />
+      </div>
+      <div className="col-span-6 sm:col-span-4 lg:col-span-1">
+        <label className="label lg:hidden">GST %</label>
+        <select className="input px-2" value={line.taxRate} onChange={(e) => onChange(index, { taxRate: e.target.value })} aria-label="GST %">
+          {[...new Set([...GST_RATES, Number(line.taxRate) || 0])].sort((a, b) => a - b).map((r) => <option key={r} value={r}>{r}%</option>)}
+        </select>
+      </div>
+      <div className="contents lg:col-[3/-2] lg:row-start-2 lg:flex lg:gap-3">
+        <div className="col-span-4 lg:flex lg:min-w-0 lg:flex-1 lg:items-center">
+          <label className="label lg:mb-0 lg:shrink-0 lg:text-xs lg:font-medium">Taxable</label>
+          <input className={ROW_AMOUNT} value={money(m.amount)} readOnly tabIndex={-1} aria-label="Taxable amount" />
+        </div>
+        <div className="col-span-4 lg:flex lg:min-w-0 lg:flex-1 lg:items-center">
+          <label className="label lg:mb-0 lg:shrink-0 lg:text-xs lg:font-medium">GST Amt</label>
+          <input className={`${ROW_AMOUNT} text-slate-600`} value={money(m.taxAmount)} readOnly tabIndex={-1} aria-label="GST amount" />
+        </div>
+        <div className="col-span-4 lg:flex lg:min-w-0 lg:flex-1 lg:items-center">
+          <label className="label lg:mb-0 lg:shrink-0 lg:text-xs lg:font-medium">Total</label>
+          <input className={`${ROW_AMOUNT} font-bold text-blue-800`} value={money(m.total)} readOnly tabIndex={-1} aria-label="Line total" />
+        </div>
+      </div>
+      {/* Desktop: remove */}
+      <div className="hidden h-10 items-center justify-center lg:col-start-9 lg:row-start-1 lg:flex">
+        {removable && <button type="button" className="icon-btn p-1.5 hover:bg-rose-50 hover:text-rose-600" onClick={() => onRemove(index)} aria-label={`Remove item ${index + 1}`} title="Remove item"><Trash2 size={15} /></button>}
+      </div>
+      {m.discountAmount > 0 && <p className="col-span-12 text-[11px] text-slate-500 lg:col-[2/-2] lg:-mt-1">{money(m.gross)} − {qty(Number(line.discount))}% discount ({money(m.discountAmount)}) = {money(m.amount)} taxable</p>}
+    </div>
+  );
+});
+
+const StatePicker = memo(StateSelect);
+
+// Saved parties. The full list is added just after the popup is on screen, so a long one doesn't hold it up.
+const PartySelect = memo(function PartySelect({ value, parties, full, onPick }) {
+  const shown = parties.filter((p) => p._id === value || (full && p.type !== 'supplier'));
+  return (
+    <select className="input min-w-0" value={value} onChange={(e) => onPick(e.target.value)}>
+      <option value="">New party (fill in below)</option>
+      {shown.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+    </select>
+  );
+});
+
+const NameOptions = memo(function NameOptions({ id, names }) {
+  return <datalist id={id}>{names.map((n) => <option key={n} value={n} />)}</datalist>;
+});
+const NONE = [];
+
 // A PDF shown in a popup, with the actions that go with it
 function PdfModal({ title, subtitle, src, onClose, children }) {
   return (
@@ -292,12 +386,16 @@ function PdfModal({ title, subtitle, src, onClose, children }) {
 
 /* ---------- The quotation form ---------- */
 
-export function QuotationForm({ quotationId, onClose, onSaved }) {
+// masters: items, parties, units and businesses, loaded once by the page (see useMasters)
+export function QuotationForm({ quotationId, masters, onClose, onSaved }) {
   const { user } = useAuth();
-  const items = useApi('/items');
-  const parties = useApi('/parties');
-  const units = useApi('/units');
-  const businessList = useApi('/quotations/businesses');
+  const { items, parties, units, businessList } = masters;
+  // The long choice lists are filled in right after the first paint
+  const [listsReady, setListsReady] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => startTransition(() => setListsReady(true)), 50);
+    return () => clearTimeout(timer);
+  }, []);
   const today = toInputDate();
   const emptyForm = () => ({
     business: '', businessOther: '', referenceNo: '', quotationDate: today, validUntil: addDays(today, 15), status: 'draft',
@@ -316,7 +414,7 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
   // Place of supply follows the customer's state until it is changed by hand
   const [posTouched, setPosTouched] = useState(Boolean(quotationId));
   // Terms start from the last quotation (for the same product) until they are typed in
-  const [termsTouched, setTermsTouched] = useState(Boolean(quotationId));
+  const termsTouched = useRef(Boolean(quotationId));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(null);
@@ -362,20 +460,22 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
     api.get('/quotations/next-number', { params: { business } }).then((r) => {
       if (!live) return;
       setNumber(r.quotationNo);
-      if (!termsTouched) setForm((f) => ({ ...f, ...r.last }));
+      if (!termsTouched.current) setForm((f) => ({ ...f, ...r.last }));
     }).catch(() => {});
     return () => { live = false; };
-  }, [quotationId, business, termsTouched, resetCount]);
+  }, [quotationId, business, resetCount]);
 
   const itemByName = useMemo(() => new Map((items.data || []).map((i) => [i.name.toLowerCase(), i])), [items.data]);
-  const customers = (parties.data || []).filter((p) => p.type !== 'supplier' || p._id === form.party);
-  const unitNames = [...new Set([...BASIC_UNITS, ...(units.data || []).map((u) => u.name), ...form.lines.map((l) => l.unit).filter(Boolean)])];
+  const itemNames = useMemo(() => (listsReady ? [...new Set((items.data || []).map((i) => i.name))] : NONE), [items.data, listsReady]);
+  const lineUnits = form.lines.map((l) => l.unit).join('\n');
+  const unitNames = useMemo(() => [...new Set([...BASIC_UNITS, ...(units.data || []).map((u) => u.name), ...lineUnits.split('\n').filter(Boolean)])], [units.data, lineUnits]);
 
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const setTerms = (patch) => { setTermsTouched(true); set(patch); };
-  const setLine = (index, patch) => setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) }));
+  const set = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
+  const setTerms = (patch) => { termsTouched.current = true; set(patch); };
+  const setLine = useCallback((index, patch) => setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) })), []);
+  const removeLine = useCallback((index) => setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== index) })), []);
   // Typing the exact name of an item from Items fills its rate, unit, HSN and GST
-  const setItemName = (index, value) => {
+  const setItemName = useCallback((index, value) => {
     const item = itemByName.get(value.trim().toLowerCase());
     setForm((f) => ({
       ...f,
@@ -383,7 +483,7 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
         ? { ...l, itemName: item.name, item: item._id, rate: l.rate === '' ? item.saleRate : l.rate, unit: item.unit || l.unit, hsnSac: item.hsnSac || l.hsnSac, taxRate: item.taxRate ?? l.taxRate, description: l.description || item.description || '' }
         : { ...l, itemName: value, item: '' })),
     }));
-  };
+  }, [itemByName]);
 
   // Customer state: the GSTIN's when there is one
   const gstinState = stateOfGstin(form.customerGstin);
@@ -392,7 +492,7 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
   const sellerState = user?.state || stateOfGstin(user?.gstin);
   const interState = Boolean(placeOfSupply && sellerState && placeOfSupply !== sellerState);
 
-  const pickParty = (id, party) => {
+  const pickParty = useCallback((id, party) => {
     const p = party || (parties.data || []).find((x) => x._id === id);
     setForm((f) => ({
       ...f,
@@ -403,15 +503,17 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
         customerGstin: p.gstin || '', customerAddress: partyAddress(p), customerState: p.state || '',
       } : {}),
     }));
-  };
+  }, [parties.data]);
+  const setCustomerState = useCallback((v) => set({ customerState: v }), [set]);
+  const setPlaceOfSupply = useCallback((v) => { setPosTouched(true); set({ placeOfSupply: v }); }, [set]);
 
-  const totals = form.lines.reduce((t, l) => {
+  const totals = useMemo(() => form.lines.reduce((t, l) => {
     const m = lineMath(l);
     return {
       quantity: round2(t.quantity + Number(l.quantity || 0)), subtotal: round2(t.subtotal + m.gross), discount: round2(t.discount + m.discountAmount),
       taxable: round2(t.taxable + m.amount), tax: round2(t.tax + m.taxAmount), total: round2(t.total + m.total),
     };
-  }, { quantity: 0, subtotal: 0, discount: 0, taxable: 0, tax: 0, total: 0 });
+  }, { quantity: 0, subtotal: 0, discount: 0, taxable: 0, tax: 0, total: 0 }), [form.lines]);
   const cgst = interState ? 0 : round2(totals.tax / 2);
   const advance = Math.max(0, Number(form.advanceAmount || 0));
   const balance = round2(totals.total - advance);
@@ -473,7 +575,7 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
   const reset = () => {
     setForm(original.current || emptyForm());
     setPosTouched(Boolean(quotationId));
-    setTermsTouched(Boolean(quotationId));
+    termsTouched.current = Boolean(quotationId);
     setError('');
     setConfirmReset(false);
     setResetCount((n) => n + 1);
@@ -496,8 +598,9 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
   const saveLabel = saving ? 'Saving…' : quotationId ? 'Update Quotation' : 'Save Quotation';
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0b1f3a]/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-        <div className="flex max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-blue-950/40 sm:rounded-3xl">
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0b1f3a]/60 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        {/* No backdrop-blur here: it makes the browser blur the whole page again on every scrolled frame */}
+        <div className="flex max-h-[96vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-blue-950/40 sm:rounded-3xl">
           {/* Header: icon, title, number, Preview and Save */}
           <div className="relative shrink-0 overflow-hidden bg-gradient-to-r from-[#0b1f3a] via-[#0f2d5c] to-[#1d4ed8] px-4 py-3.5 text-white md:px-6 md:py-4">
             <div className="pointer-events-none absolute -right-10 -top-24 h-56 w-56 rounded-full bg-sky-400/25 blur-3xl" />
@@ -517,7 +620,7 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
             </div>
           </div>
 
-          <div className={`flex-1 overflow-y-auto bg-white p-3 sm:p-4 md:p-6 ${EDITOR_FIELDS}`}>
+          <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white p-3 sm:p-4 md:p-6 ${EDITOR_FIELDS}`} onWheel={releaseNumberField}>
             <form id={formId} onSubmit={save} className="space-y-4 md:space-y-5">
               {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{error}</p>}
 
@@ -549,13 +652,10 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
               </QSection>
 
               <QSection number={2} title="Party Details" icon={Building2} hint="Pick a saved party, or fill in a new one.">
-                <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                   <Field label="Saved party">
                     <div className="flex gap-2">
-                      <select className="input" value={form.party} onChange={(e) => pickParty(e.target.value)}>
-                        <option value="">New party (fill in below)</option>
-                        {customers.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
-                      </select>
+                      <PartySelect value={form.party} parties={parties.data || NONE} full={listsReady} onPick={pickParty} />
                       <button type="button" className={`${BTN_SOFT} shrink-0 px-3 py-0`} onClick={() => setNewParty(true)} title="Add party with full details"><Plus size={16} /></button>
                     </div>
                   </Field>
@@ -585,17 +685,17 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
                 <Field label="Billing Address">
                   <textarea className="input min-h-[60px]" rows={2} value={form.customerAddress} onChange={(e) => set({ customerAddress: e.target.value })} placeholder="Optional" />
                 </Field>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-6">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-7">
                   <Field label="GST Number (GSTIN)" className="col-span-2">
-                    <input className="input uppercase" value={form.customerGstin} maxLength={15} placeholder="Unregistered / leave blank"
+                    <input className="input uppercase placeholder:normal-case" value={form.customerGstin} maxLength={15} placeholder="Unregistered / leave blank"
                       onChange={(e) => set({ customerGstin: e.target.value.toUpperCase(), customerState: stateOfGstin(e.target.value) || form.customerState })} />
                   </Field>
                   <Field label="State" className="col-span-2" hint={gstinState ? 'Set by the GSTIN' : undefined}>
-                    <StateSelect value={customerState} onChange={(v) => set({ customerState: v })} locked={Boolean(gstinState)} />
+                    <StatePicker value={customerState} onChange={setCustomerState} locked={Boolean(gstinState)} />
                   </Field>
                   <Field label="State Code"><input className={COMPUTED_CLASS} value={customerState || '—'} readOnly tabIndex={-1} /></Field>
-                  <Field label="Place of Supply" className="col-span-1 sm:col-span-1">
-                    <StateSelect value={placeOfSupply} onChange={(v) => { setPosTouched(true); set({ placeOfSupply: v }); }} placeholder="Same as state" />
+                  <Field label="Place of Supply" className="col-span-1 sm:col-span-2">
+                    <StatePicker value={placeOfSupply} onChange={setPlaceOfSupply} placeholder="Same as state" />
                   </Field>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/70 px-3 py-2 text-xs text-slate-600 ring-1 ring-inset ring-blue-100">
@@ -608,79 +708,17 @@ export function QuotationForm({ quotationId, onClose, onSaved }) {
 
               <QSection number={3} title="Products & Services" icon={Package} hint="Type a product or service; names from Items fill in their rate, unit, HSN and GST."
                 action={<span className="hidden shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-200 sm:inline">{form.lines.length} item{form.lines.length === 1 ? '' : 's'}</span>}>
-                <datalist id="quotation-items">{(items.data || []).map((i) => <option key={i._id} value={i.name} />)}</datalist>
-                <datalist id="quotation-units">{unitNames.map((u) => <option key={u} value={u} />)}</datalist>
+                <NameOptions id="quotation-items" names={itemNames} />
+                <NameOptions id="quotation-units" names={unitNames} />
                 <div className="overflow-hidden rounded-xl border border-blue-100 bg-white shadow-sm">
                   <div className={`hidden gap-2 bg-gradient-to-r from-[#0b1f3a] via-[#122f63] to-[#1e40af] px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-blue-100 lg:grid ${LINE_GRID}`}>
                     <div className="text-center">#</div><div>Product / Service</div><div>HSN / SAC</div><div className="text-right">Qty</div><div>Unit</div>
-                    <div className="text-right">Rate</div><div className="text-right">Disc %</div><div>GST</div><div className="text-right">Taxable</div><div className="text-right">GST Amt</div><div className="text-right">Total</div><div />
+                    <div className="text-right">Rate</div><div className="text-right">Disc %</div><div>GST</div><div />
                   </div>
                   <div className="divide-y divide-blue-100/80">
-                    {form.lines.map((line, index) => {
-                      const m = lineMath(line);
-                      const removeLine = () => setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== index) }));
-                      return (
-                        <div key={index} className={`grid grid-cols-12 gap-2 p-3 transition-colors lg:items-start lg:px-3 lg:py-2.5 ${LINE_GRID} ${index % 2 ? 'bg-sky-50/50' : 'bg-white'} hover:bg-blue-50/50`}>
-                          {/* Phone / tablet: item heading with remove */}
-                          <div className="col-span-12 flex items-center justify-between lg:hidden">
-                            <span className="inline-flex items-center gap-2 text-xs font-bold text-blue-800"><span className={`flex h-5 w-5 items-center justify-center rounded-md text-[10px] text-white ${NAVY_GRADIENT}`}>{index + 1}</span>Item {index + 1}</span>
-                            {form.lines.length > 1 && <button type="button" className="icon-btn -my-1 hover:bg-rose-50 hover:text-rose-600" onClick={removeLine} aria-label={`Remove item ${index + 1}`}><X size={16} /></button>}
-                          </div>
-                          {/* Desktop: row number */}
-                          <div className="hidden h-10 items-center justify-center lg:col-span-1 lg:flex">
-                            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-50 text-xs font-bold text-blue-800 ring-1 ring-inset ring-blue-100">{index + 1}</span>
-                          </div>
-                          <div className="col-span-12 space-y-1.5 lg:col-span-1">
-                            <label className="label lg:hidden">Product / Service Name</label>
-                            <input className="input font-medium" list="quotation-items" value={line.itemName} onChange={(e) => setItemName(index, e.target.value)} placeholder="e.g. CrusherBook annual licence" aria-label="Product / Service Name" />
-                            <input className="input min-h-[2.25rem] py-1.5 text-xs" value={line.description} onChange={(e) => setLine(index, { description: e.target.value })} placeholder="Description (optional): modules, features, period…" aria-label="Description" />
-                          </div>
-                          <div className="col-span-6 sm:col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">HSN / SAC</label>
-                            <input className="input" value={line.hsnSac} onChange={(e) => setLine(index, { hsnSac: e.target.value })} placeholder="998314" aria-label="HSN / SAC" />
-                          </div>
-                          <div className="col-span-6 sm:col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">Quantity</label>
-                            <input className="input tabular-nums lg:px-2 lg:text-right" type="number" step="any" min="0" value={line.quantity} onChange={(e) => setLine(index, { quantity: e.target.value })} aria-label="Quantity" />
-                          </div>
-                          <div className="col-span-6 sm:col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">Unit</label>
-                            <input className="input lg:px-2" list="quotation-units" value={line.unit} onChange={(e) => setLine(index, { unit: e.target.value })} aria-label="Unit" />
-                          </div>
-                          <div className="col-span-6 sm:col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">Rate</label>
-                            <MoneyInput value={line.rate} onChange={(e) => setLine(index, { rate: e.target.value })} className="lg:text-right" aria-label="Rate" />
-                          </div>
-                          <div className="col-span-6 sm:col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">Discount %</label>
-                            <input className="input tabular-nums lg:px-2 lg:text-right" type="number" step="any" min="0" max="100" value={line.discount} onFocus={(e) => e.target.select()} onChange={(e) => setLine(index, { discount: e.target.value })} aria-label="Discount %" />
-                          </div>
-                          <div className="col-span-6 sm:col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">GST %</label>
-                            <select className="input px-2" value={line.taxRate} onChange={(e) => setLine(index, { taxRate: e.target.value })} aria-label="GST %">
-                              {[...new Set([...GST_RATES, Number(line.taxRate) || 0])].sort((a, b) => a - b).map((r) => <option key={r} value={r}>{r}%</option>)}
-                            </select>
-                          </div>
-                          <div className="col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">Taxable</label>
-                            <input className={ROW_AMOUNT} value={money(m.amount)} readOnly tabIndex={-1} aria-label="Taxable amount" />
-                          </div>
-                          <div className="col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">GST Amt</label>
-                            <input className={`${ROW_AMOUNT} text-slate-600`} value={money(m.taxAmount)} readOnly tabIndex={-1} aria-label="GST amount" />
-                          </div>
-                          <div className="col-span-4 lg:col-span-1">
-                            <label className="label lg:hidden">Total</label>
-                            <input className={`${ROW_AMOUNT} font-bold text-blue-800`} value={money(m.total)} readOnly tabIndex={-1} aria-label="Line total" />
-                          </div>
-                          {/* Desktop: remove */}
-                          <div className="hidden h-10 items-center justify-center lg:col-span-1 lg:flex">
-                            {form.lines.length > 1 && <button type="button" className="icon-btn p-1.5 hover:bg-rose-50 hover:text-rose-600" onClick={removeLine} aria-label={`Remove item ${index + 1}`} title="Remove item"><Trash2 size={15} /></button>}
-                          </div>
-                          {m.discountAmount > 0 && <p className="col-span-12 text-[11px] text-slate-500 lg:col-[2/-2] lg:-mt-1">{money(m.gross)} − {qty(Number(line.discount))}% discount ({money(m.discountAmount)}) = {money(m.amount)} taxable</p>}
-                        </div>
-                      );
-                    })}
+                    {form.lines.map((line, index) => (
+                      <LineRow key={index} line={line} index={index} removable={form.lines.length > 1} onChange={setLine} onItemName={setItemName} onRemove={removeLine} />
+                    ))}
                   </div>
                   <div className="border-t border-blue-100 bg-sky-50/40 p-2.5">
                     <button type="button" className="inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-700 transition hover:border-blue-400 hover:bg-blue-50 sm:w-auto" onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, blankLine()] }))}><Plus size={16} />Add item</button>
@@ -810,12 +848,91 @@ const saleLines = (q) => q.items.map((l) => {
 
 /* ---------- The list ---------- */
 
+// Draft / Sent past valid-until count as Expired here
+const shownStatus = (q) => (isExpired(q) ? 'expired' : q.status);
+
+const MASTERS_MAX_AGE = 5 * 60 * 1000;
+
+// What the quotation form chooses from. Loaded once with the page and kept, so the popup opens with it ready.
+function useMasters() {
+  const items = useApi('/items');
+  const parties = useApi('/parties');
+  const units = useApi('/units');
+  const businessList = useApi('/quotations/businesses');
+  const loadedAt = useRef(0);
+  useEffect(() => { loadedAt.current = Date.now(); }, []);
+  const reload = () => {
+    loadedAt.current = Date.now();
+    [items, parties, units, businessList].forEach((m) => m.reload());
+  };
+  // On opening the form: load again (behind it) only when the lists are old or one failed to load
+  const refresh = () => {
+    const failed = [items, parties, units, businessList].some((m) => m.error);
+    if (failed || Date.now() - loadedAt.current > MASTERS_MAX_AGE) reload();
+  };
+  return { items, parties, units, businessList, reload, refresh };
+}
+
+// Memoised: opening, typing in or closing the popup leaves the table behind it alone
+const QuotationRows = memo(function QuotationRows({ rows, onView, onEdit, onDelete, onStatus, onConvert }) {
+  return rows.map((q) => {
+    const sale = saleOf(q);
+    const expiredNow = isExpired(q);
+    return (
+      <tr key={q._id}>
+        <td className="whitespace-nowrap">
+          <button type="button" className="font-semibold text-slate-900 hover:text-primary-700 hover:underline" onClick={() => onView(q)}>{q.quotationNo}</button>
+          {q.referenceNo && <div className="text-xs text-slate-400">Ref {q.referenceNo}</div>}
+        </td>
+        <td className="whitespace-nowrap">{fmtDate(q.quotationDate)}<div className={`text-xs ${expiredNow ? 'font-semibold text-rose-600' : 'text-slate-400'}`}>Valid till {fmtDate(q.validUntil)}</div></td>
+        <td className="max-w-[200px]">
+          <div className="truncate font-medium text-slate-800">{q.customerName}</div>
+          {q.contactPerson && <div className="truncate text-xs text-slate-500">{q.contactPerson}</div>}
+          {/* Narrower screens: mobile here instead of its own column */}
+          {q.customerMobile && <div className="text-xs text-slate-500 2xl:hidden">{q.customerMobile}</div>}
+        </td>
+        <td className="hidden whitespace-nowrap 2xl:table-cell">{q.customerMobile || <span className="text-slate-300">—</span>}</td>
+        <td className="max-w-[170px]">
+          {q.business ? <span className="badge-blue max-w-full truncate">{q.business}</span> : <span className="text-slate-300">—</span>}
+          <div className="truncate text-xs text-slate-500">{q.items.length} item{q.items.length === 1 ? '' : 's'}</div>
+        </td>
+        <td className="num font-semibold">{money(q.totalAmount)}{q.advanceAmount > 0 && <div className="text-xs font-normal text-slate-500">Advance {money(q.advanceAmount)}</div>}</td>
+        <td className="whitespace-nowrap">
+          {sale ? (
+            <div className="space-y-1">
+              <span className="badge-green">Accepted</span>
+              <div><Link to="/sales" className="badge-violet" title="Made into this sale">Sale {sale.invoiceNo}</Link></div>
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <select className={`input min-h-0 w-auto py-1 pl-2 pr-7 text-xs font-semibold ${STATUS[q.status].text}`} value={q.status} onChange={(e) => onStatus(q, e.target.value)} aria-label={`Status of ${q.quotationNo}`}>
+                {STATUS_KEYS.map((k) => <option key={k} value={k}>{STATUS[k].label}</option>)}
+              </select>
+              {expiredNow && <div><span className="badge-red">Expired</span></div>}
+            </div>
+          )}
+        </td>
+        <td>
+          <div className="flex justify-end">
+            {q.status === 'accepted' && !sale && <button type="button" className="icon-btn text-primary-700 hover:bg-primary-50" onClick={() => onConvert(q)} title="Convert to sale" aria-label="Convert to sale"><ArrowRightLeft size={15} /></button>}
+            <button type="button" className="icon-btn" onClick={() => onView(q)} title="Preview" aria-label="Preview"><Eye size={15} /></button>
+            <a href={pdfUrl(q._id, true)} className="icon-btn hover:text-primary-700" title="Download PDF" aria-label="Download PDF"><Download size={15} /></a>
+            <button type="button" className="icon-btn" onClick={() => onEdit(q._id)} title="Edit" aria-label="Edit"><Pencil size={15} /></button>
+            <button type="button" className="icon-btn hover:text-rose-600" onClick={() => onDelete(q)} title="Delete" aria-label="Delete"><Trash2 size={15} /></button>
+          </div>
+        </td>
+      </tr>
+    );
+  });
+});
+
 export default function Quotations() {
   const [range, setRange] = useState({ from: '', to: '', preset: 'all' });
   const [statusFilter, setStatusFilter] = useState('');
   const [businessFilter, setBusinessFilter] = useState('');
   const [newestFirst, setNewestFirst] = useState(true);
   const { data, loading, error, reload } = useApi('/quotations', { from: range.from, to: range.to });
+  const masters = useMasters();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
@@ -825,26 +942,29 @@ export default function Quotations() {
   const [partyFor, setPartyFor] = useState(null);
   const [saleFrom, setSaleFrom] = useState(null);
 
-  const all = data || [];
+  const openForm = (id) => { masters.refresh(); setEditing(id); };
+  const openFormRef = useRef(openForm);
+  useEffect(() => { openFormRef.current = openForm; });
+  const editRow = useCallback((id) => openFormRef.current(id), []);
+
+  const all = data || NONE;
   const businesses = [...new Set(all.map((q) => q.business).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  // Draft / Sent past valid-until count as Expired here
-  const shownStatus = (q) => (isExpired(q) ? 'expired' : q.status);
   const term = search.trim().toLowerCase();
-  const rows = all
+  const rows = useMemo(() => all
     .filter((q) => (!statusFilter || shownStatus(q) === statusFilter) && (!businessFilter || q.business === businessFilter)
       && (!term || `${q.quotationNo} ${q.referenceNo || ''} ${q.customerName} ${q.contactPerson || ''} ${q.customerMobile} ${q.business || ''} ${q.items.map((l) => l.itemName).join(' ')}`.toLowerCase().includes(term)))
     .sort((a, b) => {
       // By day, then by number within the day
       const d = toInputDate(a.quotationDate).localeCompare(toInputDate(b.quotationDate)) || a.quotationNumber - b.quotationNumber;
       return newestFirst ? -d : d;
-    });
+    }), [all, statusFilter, businessFilter, term, newestFirst]);
   const sumOf = (list) => list.reduce((s, q) => s + q.totalAmount, 0);
   const open = all.filter((q) => (q.status === 'draft' || q.status === 'sent') && !isExpired(q));
   const accepted = all.filter((q) => q.status === 'accepted');
   const expired = all.filter(isExpired);
   const countOf = (key) => all.filter((q) => shownStatus(q) === key).length;
 
-  const setStatus = async (q, status) => {
+  const setStatus = useCallback(async (q, status) => {
     try {
       await api.patch(`/quotations/${q._id}/status`, { status });
       toast.success(`${q.quotationNo} marked ${STATUS[status].label}`);
@@ -852,7 +972,7 @@ export default function Quotations() {
     } catch (e) {
       toast.error(e.message);
     }
-  };
+  }, [reload]);
 
   const remove = async () => {
     setBusy(true);
@@ -868,7 +988,7 @@ export default function Quotations() {
     }
   };
 
-  const startConvert = async (q) => {
+  const startConvert = useCallback(async (q) => {
     setViewing(null);
     if (q.party) { setSaleFrom({ quotation: q, party: String(q.party._id || q.party) }); return; }
     // Someone new: use the party with the same name if there is one, else add them as a customer first
@@ -880,7 +1000,7 @@ export default function Quotations() {
     } catch (e) {
       toast.error(e.message);
     }
-  };
+  }, []);
 
   const finishConvert = async (sale) => {
     const { quotation } = saleFrom;
@@ -892,6 +1012,7 @@ export default function Quotations() {
       toast.error(`Sale saved, but linking it to the quotation failed: ${e.message}`);
     }
     reload();
+    masters.reload();
   };
 
   const pills = [['', 'All', all.length], ...STATUS_KEYS.map((k) => [k, STATUS[k].label, countOf(k)]), ['expired', 'Expired', countOf('expired')]];
@@ -899,7 +1020,7 @@ export default function Quotations() {
   return (
     <>
       <PageHeader title="Quotation Maker" subtitle="Quotations for RTO Sarthi, CrusherBook, API and Brick Kiln">
-        <button type="button" className="btn-primary" onClick={() => setEditing('new')}><Plus size={16} /> Create Quotation</button>
+        <button type="button" className="btn-primary" onClick={() => openForm('new')}><Plus size={16} /> Create Quotation</button>
       </PageHeader>
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -942,104 +1063,61 @@ export default function Quotations() {
             <tr><th>Quotation No</th><th>Date</th><th>Party</th><th className="hidden 2xl:table-cell">Mobile</th><th>Product / Business</th><th className="num">Grand Total</th><th>Status</th><th /></tr>
           </thead>
           <tbody>
-            {rows.map((q) => {
-              const sale = saleOf(q);
-              const expiredNow = isExpired(q);
-              return (
-                <tr key={q._id}>
-                  <td className="whitespace-nowrap">
-                    <button type="button" className="font-semibold text-slate-900 hover:text-primary-700 hover:underline" onClick={() => setViewing(q)}>{q.quotationNo}</button>
-                    {q.referenceNo && <div className="text-xs text-slate-400">Ref {q.referenceNo}</div>}
-                  </td>
-                  <td className="whitespace-nowrap">{fmtDate(q.quotationDate)}<div className={`text-xs ${expiredNow ? 'font-semibold text-rose-600' : 'text-slate-400'}`}>Valid till {fmtDate(q.validUntil)}</div></td>
-                  <td className="max-w-[200px]">
-                    <div className="truncate font-medium text-slate-800">{q.customerName}</div>
-                    {q.contactPerson && <div className="truncate text-xs text-slate-500">{q.contactPerson}</div>}
-                    {/* Narrower screens: mobile here instead of its own column */}
-                    {q.customerMobile && <div className="text-xs text-slate-500 2xl:hidden">{q.customerMobile}</div>}
-                  </td>
-                  <td className="hidden whitespace-nowrap 2xl:table-cell">{q.customerMobile || <span className="text-slate-300">—</span>}</td>
-                  <td className="max-w-[170px]">
-                    {q.business ? <span className="badge-blue max-w-full truncate">{q.business}</span> : <span className="text-slate-300">—</span>}
-                    <div className="truncate text-xs text-slate-500">{q.items.length} item{q.items.length === 1 ? '' : 's'}</div>
-                  </td>
-                  <td className="num font-semibold">{money(q.totalAmount)}{q.advanceAmount > 0 && <div className="text-xs font-normal text-slate-500">Advance {money(q.advanceAmount)}</div>}</td>
-                  <td className="whitespace-nowrap">
-                    {sale ? (
-                      <div className="space-y-1">
-                        <span className="badge-green">Accepted</span>
-                        <div><Link to="/sales" className="badge-violet" title="Made into this sale">Sale {sale.invoiceNo}</Link></div>
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        <select className={`input min-h-0 w-auto py-1 pl-2 pr-7 text-xs font-semibold ${STATUS[q.status].text}`} value={q.status} onChange={(e) => setStatus(q, e.target.value)} aria-label={`Status of ${q.quotationNo}`}>
-                          {STATUS_KEYS.map((k) => <option key={k} value={k}>{STATUS[k].label}</option>)}
-                        </select>
-                        {expiredNow && <div><span className="badge-red">Expired</span></div>}
-                      </div>
-                    )}
-                  </td>
-                  <td>
-                    <div className="flex justify-end">
-                      {q.status === 'accepted' && !sale && <button type="button" className="icon-btn text-primary-700 hover:bg-primary-50" onClick={() => startConvert(q)} title="Convert to sale" aria-label="Convert to sale"><ArrowRightLeft size={15} /></button>}
-                      <button type="button" className="icon-btn" onClick={() => setViewing(q)} title="Preview" aria-label="Preview"><Eye size={15} /></button>
-                      <a href={pdfUrl(q._id, true)} className="icon-btn hover:text-primary-700" title="Download PDF" aria-label="Download PDF"><Download size={15} /></a>
-                      <button type="button" className="icon-btn" onClick={() => setEditing(q._id)} title="Edit" aria-label="Edit"><Pencil size={15} /></button>
-                      <button type="button" className="icon-btn hover:text-rose-600" onClick={() => setDeleting(q)} title="Delete" aria-label="Delete"><Trash2 size={15} /></button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
+            <QuotationRows rows={rows} onView={setViewing} onEdit={editRow} onDelete={setDeleting} onStatus={setStatus} onConvert={startConvert} />
           </tbody>
         </table>
         {!loading && !rows.length && (
           <Empty text={all.length ? 'No quotations match these filters' : 'No quotations yet'}>
-            {!all.length && <button type="button" className="btn-primary btn-sm" onClick={() => setEditing('new')}><Plus size={14} /> Create Quotation</button>}
+            {!all.length && <button type="button" className="btn-primary btn-sm" onClick={() => openForm('new')}><Plus size={14} /> Create Quotation</button>}
           </Empty>
         )}
       </div>
 
-      {editing && <QuotationForm quotationId={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
-      {viewing && (
-        <PdfModal title={`Quotation ${viewing.quotationNo}`} subtitle={`${viewing.customerName}${viewing.business ? ` · ${viewing.business}` : ''} · ${money(viewing.totalAmount)}`} src={pdfUrl(viewing._id)} onClose={() => setViewing(null)}>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => printPdf(pdfUrl(viewing._id))}><Printer size={14} /> Print</button>
-          <a className="btn-secondary btn-sm" href={pdfUrl(viewing._id, true)}><Download size={14} /> Download PDF</a>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => { setEditing(viewing._id); setViewing(null); }}><Pencil size={14} /> Edit</button>
-          {viewing.status === 'accepted' && !saleOf(viewing) && <button type="button" className="btn-primary btn-sm" onClick={() => startConvert(viewing)}><ArrowRightLeft size={14} /> Convert to Sale</button>}
-        </PdfModal>
-      )}
-      {deleting && (
-        <ConfirmModal
-          title={`Delete ${deleting.quotationNo}?`}
-          message={`This quotation for ${deleting.customerName} (${money(deleting.totalAmount)}) will be deleted.${saleOf(deleting) ? ` Sale ${saleOf(deleting).invoiceNo} made from it stays.` : ''}`}
-          onCancel={() => setDeleting(null)}
-          onConfirm={remove}
-          busy={busy}
-        />
-      )}
-      {partyFor && (
-        <PartyForm
-          defaultType="customer"
-          initial={{ name: partyFor.customerName, mobile: partyFor.customerMobile, email: partyFor.customerEmail, address: partyFor.customerAddress, gstin: partyFor.customerGstin, state: partyFor.customerState, contactPerson: partyFor.contactPerson, type: 'customer' }}
-          onClose={() => setPartyFor(null)}
-          onSaved={(party) => { const q = partyFor; setPartyFor(null); toast.info(`${party.name} added to parties`); setSaleFrom({ quotation: q, party: party._id }); }}
-        />
-      )}
-      {saleFrom && (
-        <VoucherForm
-          kind="sale"
-          voucherId={null}
-          prefill={{
-            party: saleFrom.party,
-            isGst: saleFrom.quotation.items.some((l) => l.taxRate > 0),
-            notes: `From quotation ${saleFrom.quotation.quotationNo}`,
-            lines: saleLines(saleFrom.quotation),
-          }}
-          onClose={() => setSaleFrom(null)}
-          onSaved={finishConvert}
-        />
-      )}
+      {/* Popups open inside this wrapper, which is always here: adding one straight after the table
+          makes the browser work out the style of every table cell again */}
+      <div className="contents">
+        {editing && <QuotationForm quotationId={editing === 'new' ? null : editing} masters={masters} onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); reload(); masters.parties.reload(); }} />}
+        {viewing && (
+          <PdfModal title={`Quotation ${viewing.quotationNo}`} subtitle={`${viewing.customerName}${viewing.business ? ` · ${viewing.business}` : ''} · ${money(viewing.totalAmount)}`} src={pdfUrl(viewing._id)} onClose={() => setViewing(null)}>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => printPdf(pdfUrl(viewing._id))}><Printer size={14} /> Print</button>
+            <a className="btn-secondary btn-sm" href={pdfUrl(viewing._id, true)}><Download size={14} /> Download PDF</a>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => { openForm(viewing._id); setViewing(null); }}><Pencil size={14} /> Edit</button>
+            {viewing.status === 'accepted' && !saleOf(viewing) && <button type="button" className="btn-primary btn-sm" onClick={() => startConvert(viewing)}><ArrowRightLeft size={14} /> Convert to Sale</button>}
+          </PdfModal>
+        )}
+        {deleting && (
+          <ConfirmModal
+            title={`Delete ${deleting.quotationNo}?`}
+            message={`This quotation for ${deleting.customerName} (${money(deleting.totalAmount)}) will be deleted.${saleOf(deleting) ? ` Sale ${saleOf(deleting).invoiceNo} made from it stays.` : ''}`}
+            onCancel={() => setDeleting(null)}
+            onConfirm={remove}
+            busy={busy}
+          />
+        )}
+        {partyFor && (
+          <PartyForm
+            defaultType="customer"
+            initial={{ name: partyFor.customerName, mobile: partyFor.customerMobile, email: partyFor.customerEmail, address: partyFor.customerAddress, gstin: partyFor.customerGstin, state: partyFor.customerState, contactPerson: partyFor.contactPerson, type: 'customer' }}
+            onClose={() => setPartyFor(null)}
+            onSaved={(party) => { const q = partyFor; setPartyFor(null); masters.parties.reload(); toast.info(`${party.name} added to parties`); setSaleFrom({ quotation: q, party: party._id }); }}
+          />
+        )}
+        {saleFrom && (
+          <VoucherForm
+            kind="sale"
+            voucherId={null}
+            prefill={{
+              party: saleFrom.party,
+              isGst: saleFrom.quotation.items.some((l) => l.taxRate > 0),
+              notes: `From quotation ${saleFrom.quotation.quotationNo}`,
+              lines: saleLines(saleFrom.quotation),
+            }}
+            onClose={() => { setSaleFrom(null); masters.reload(); }}
+            onSaved={finishConvert}
+          />
+        )}
+      </div>
     </>
   );
 }
