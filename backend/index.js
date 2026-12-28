@@ -45,6 +45,7 @@ app.use("/api/voice", require("./routes/voiceRoutes"));
 app.use("/api/attachments", require("./routes/attachmentRoutes"));
 app.use("/api/documents", require("./routes/documentRoutes"));
 app.use("/api/public/documents", require("./routes/publicDocumentRoutes"));
+app.use("/api/leads", require("./routes/leadRoutes"));
 
 // Anything thrown inside a route ends here
 app.use((err, req, res, next) => {

@@ -257,4 +257,4 @@ const parse = async (req, res) => {
   res.json({ ...draft, missing });
 };
 
-module.exports = { transcribe, parse };
+module.exports = { transcribe, parse, askGroq, groqKey, groqError, GROQ_URL };

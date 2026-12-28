@@ -6,7 +6,7 @@ import api from '../utils/api';
 const MAX_BYTES = 8 * 1024 * 1024;
 
 // Big phone photos are shrunk to at most 1600px on the long side (JPEG) before upload
-const shrinkImage = (file) => new Promise((resolve) => {
+export const shrinkImage = (file) => new Promise((resolve) => {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 400 * 1024) return resolve(file);
   const img = new Image();
   const url = URL.createObjectURL(file);

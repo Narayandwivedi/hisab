@@ -116,17 +116,20 @@ const drawHeader = (doc, inv) => {
   let leftY = 154;
   doc.fillColor(BRAND.blue).font("Helvetica-Bold").fontSize(12).text("BILL TO:", PAGE.marginX, leftY);
   leftY += 20;
+  // Every line wraps to its full length (nothing is cut); the block ends before the invoice details column
+  const billToWidth = 280;
   const billTo = [
-    [customer.name, true],
-    customer.phone && [`Mobile: ${customer.phone}`, false],
-    customer.address && [customer.address, false],
-    inv.isGst && customer.state && [`State: ${customer.state.name} (Code ${customer.state.code})`, false],
-    inv.isGst && [`GSTIN: ${customer.gstin || "Unregistered"}`, true],
-  ].filter(Boolean);
-  for (const [line, bold] of billTo) {
-    doc.fillColor(BRAND.slate).font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(10)
-      .text(line, PAGE.marginX, leftY, { width: 260, height: 13, ellipsis: true, lineBreak: false });
-    leftY += 17;
+    { text: customer.name, bold: true, size: 11 },
+    { text: customer.street },
+    { text: customer.cityLine },
+    customer.state && { text: inv.isGst ? `State: ${customer.state.name} (Code ${customer.state.code})` : customer.state.name },
+    customer.phone && { text: `Mobile: ${customer.phone}` },
+    inv.isGst && { text: `GSTIN: ${customer.gstin || "Unregistered"}`, bold: true },
+  ].filter((l) => l && l.text);
+  for (const line of billTo) {
+    doc.fillColor(BRAND.slate).font(line.bold ? "Helvetica-Bold" : "Helvetica").fontSize(line.size || 10);
+    doc.text(line.text, PAGE.marginX, leftY, { width: billToWidth, lineGap: 1.5 });
+    leftY = doc.y + 3;
   }
 
   // Invoice number / date
@@ -137,11 +140,11 @@ const drawHeader = (doc, inv) => {
     ["Invoice Date:", formatDate(inv.date)],
     inv.isGst ? ["Place of Supply:", inv.placeOfSupply ? `${inv.placeOfSupply.name} (${inv.placeOfSupply.code})` : "-"] : ["Due Date:", formatDate(inv.date)],
   ];
+  const valueWidth = PAGE.width - PAGE.marginX - rightX - 100;
   for (const [label, value] of meta) {
-    doc.fillColor(BRAND.slate).font("Helvetica-Bold").fontSize(10)
-      .text(label, rightX, rightY, { width: 110 })
-      .text(value, rightX + 110, rightY, { width: PAGE.width - PAGE.marginX - rightX - 110, align: "right" });
-    rightY += 20;
+    doc.fillColor(BRAND.slate).font("Helvetica-Bold").fontSize(10).text(label, rightX, rightY, { width: 100 });
+    doc.font("Helvetica").text(value, rightX + 100, rightY, { width: valueWidth, align: "right" });
+    rightY = Math.max(rightY + 20, doc.y + 6);
   }
 
   // A long Bill To (address, state, GSTIN) pushes the rule down
@@ -150,14 +153,15 @@ const drawHeader = (doc, inv) => {
   return ruleY + 18;
 };
 
-// Column layout: GST sales get a GST % column
+// Column layout: GST sales get HSN / SAC and GST % columns
 const columns = (isGst) => (isGst
   ? [
-    { key: "name", label: "ITEM", x: 8, w: 170, align: "left" },
-    { key: "qty", label: "QUANTITY", x: 178, w: 66, align: "center" },
-    { key: "rate", label: "UNIT PRICE", x: 244, w: 86, align: "center" },
-    { key: "gst", label: "GST", x: 330, w: 70, align: "center" },
-    { key: "amount", label: "AMOUNT", x: 400, w: 119, align: "right" },
+    { key: "name", label: "ITEM", x: 8, w: 186, align: "left" },
+    { key: "hsn", label: "HSN/SAC", x: 194, w: 58, align: "center" },
+    { key: "qty", label: "QTY", x: 252, w: 48, align: "center" },
+    { key: "rate", label: "UNIT PRICE", x: 300, w: 74, align: "center" },
+    { key: "gst", label: "GST", x: 374, w: 40, align: "center" },
+    { key: "amount", label: "AMOUNT", x: 414, w: 105, align: "right" },
   ]
   : [
     { key: "name", label: "ITEM", x: 8, w: 210, align: "left" },
@@ -175,14 +179,29 @@ const drawTableHeader = (doc, y, cols) => {
 
 const drawItemsTable = (doc, inv, startY) => {
   const cols = columns(inv.isGst);
+  const nameCol = cols.find((c) => c.key === "name");
   const x = PAGE.marginX;
   const width = PAGE.width - PAGE.marginX * 2;
-  const rowHeight = 22;
   let y = startY;
   drawTableHeader(doc, y, cols);
   y += 28;
 
   inv.items.forEach((item, index) => {
+    // Bill text (e.g. "Wallet Recharge : RC Verification"): one line, qty 1, priced at the line amount
+    const lump = Boolean(item.billText);
+    const cells = {
+      name: lump ? item.billText : item.vehicleNo ? `${item.itemName} (${item.vehicleNo})` : item.itemName,
+      hsn: item.hsnSac || "-",
+      qty: lump ? "1" : `${formatQty(item.quantity)}${item.unit ? ` ${item.unit}` : ""}`,
+      rate: formatCurrency(lump ? item.amount : item.rate),
+      gst: `${item.taxRate || 0}%`,
+      // Before GST on a GST sale (the column adds up to the subtotal)
+      amount: formatCurrency(inv.isGst ? item.amount : item.total),
+    };
+    // A long item name wraps onto a second line (at most two)
+    doc.font("Helvetica").fontSize(10);
+    const twoLines = doc.heightOfString(cells.name, { width: nameCol.w }) > 14;
+    const rowHeight = twoLines ? 34 : 22;
     if (y + rowHeight > 570) {
       doc.addPage({ margin: 0 });
       drawOuterFrame(doc);
@@ -190,17 +209,13 @@ const drawItemsTable = (doc, inv, startY) => {
       y = PAGE.marginY + 28;
     }
     doc.rect(x, y, width, rowHeight).fill(index % 2 === 0 ? "#ffffff" : BRAND.zebra);
-    const cells = {
-      name: item.vehicleNo ? `${item.itemName} (${item.vehicleNo})` : item.itemName,
-      qty: `${formatQty(item.quantity)}${item.unit ? ` ${item.unit}` : ""}`,
-      rate: formatCurrency(item.rate),
-      gst: `${item.taxRate || 0}%`,
-      // Before GST on a GST sale (the column adds up to the subtotal)
-      amount: formatCurrency(inv.isGst ? item.amount : item.total),
-    };
     doc.fillColor(BRAND.slate).font("Helvetica").fontSize(10);
     for (const c of cols) {
-      doc.text(cells[c.key], x + c.x, y + 6, { width: c.w, align: c.align, height: 12, ellipsis: true, lineBreak: false });
+      if (c.key === "name" && twoLines) {
+        doc.text(cells.name, x + c.x, y + 5, { width: c.w, align: c.align, height: 26, ellipsis: true });
+      } else {
+        doc.text(cells[c.key], x + c.x, y + (twoLines ? 12 : 6), { width: c.w, align: c.align, height: 12, ellipsis: true, lineBreak: false });
+      }
     }
     drawRule(doc, y + rowHeight, x, x + width, BRAND.line);
     y += rowHeight;
@@ -321,7 +336,9 @@ const writeSaleInvoicePdf = async (out, { sale, user, paid }) => {
   const tax = sale.placeOfSupply ? { cgst: round2(sale.cgst), sgst: round2(sale.sgst), igst: round2(sale.igst) } : splitTax(sale.taxAmount, interState);
   // Address as billed, else the party's current one
   const billed = sale.billingAddress?.address || sale.billingAddress?.state ? sale.billingAddress : party;
-  const addressLine = [billed.address, billed.city, [stateName(billed.state), billed.pincode].filter(Boolean).join(" - ")].filter(Boolean).join(", ");
+  // Street on its own line(s), then "City - PIN"; the state gets its own line
+  const street = String(billed.address || "").replace(/\s*\n\s*/g, ", ").trim();
+  const cityLine = [billed.city, billed.pincode].filter(Boolean).join(" - ");
   const total = round2(sale.totalAmount);
   const inv = {
     isGst,
@@ -341,7 +358,8 @@ const writeSaleInvoicePdf = async (out, { sale, user, paid }) => {
     customer: {
       name: party.name || "Customer",
       phone: party.mobile,
-      address: addressLine,
+      street,
+      cityLine,
       state: stateOf(billed.state) || buyer,
       gstin: customerGstin,
     },

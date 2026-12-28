@@ -6,7 +6,7 @@ const { isId } = require("./helpers");
 // Fields that hold an attachment id, per kind of entry
 const ATTACHMENT_FIELDS = {
   expense: ["screenshot", "invoiceFile"],
-  purchase: ["screenshot"],
+  purchase: ["screenshot", "invoiceFile"],
   sale: ["paymentScreenshot"],
 };
 

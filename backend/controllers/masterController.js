@@ -39,6 +39,11 @@ const cleanItem = (body) => {
   if (data.trackStock !== undefined) data.trackStock = Boolean(data.trackStock);
   if (data.isPurchased !== undefined) data.isPurchased = Boolean(data.isPurchased);
   if (data.isCommission !== undefined) data.isCommission = Boolean(data.isCommission);
+  // HSN (goods) / SAC (services) code: 4, 6 or 8 digits, printed on GST invoices
+  if (data.hsnSac !== undefined) {
+    data.hsnSac = String(data.hsnSac || "").replace(/\s+/g, "");
+    if (data.hsnSac && !/^\d{4}(\d{2}(\d{2})?)?$/.test(data.hsnSac)) throw new HttpError("HSN / SAC code must be 4, 6 or 8 digits, e.g. 998314");
+  }
   // Our own product: nothing is bought, so no buying cost and no stock to run out of
   if (data.isPurchased === false) Object.assign(data, { purchaseRate: 0, trackStock: false, openingStock: 0, isCommission: false });
   // Commission / broker work: the supplier does each job, so nothing is held in stock

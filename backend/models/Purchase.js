@@ -19,6 +19,8 @@ const purchaseSchema = new mongoose.Schema(
     // Cash / bank account it went through (null when nothing was paid)
     account: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
     notes: { type: String, trim: true, default: "" },
+    // Optional: the supplier's invoice (PDF or photo)
+    invoiceFile: { type: mongoose.Schema.Types.ObjectId, ref: "Attachment", default: null },
     // Optional screenshot: the supplier's bill or the payment we made
     screenshot: { type: mongoose.Schema.Types.ObjectId, ref: "Attachment", default: null },
     // Commission work: the supplier's bill made from this sale's commission lines (changes only through that sale)
