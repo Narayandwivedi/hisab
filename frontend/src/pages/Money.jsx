@@ -17,7 +17,7 @@ const KIND = {
   },
   payment: {
     url: '/payments', title: 'Money Paid', single: 'Money Paid', prefix: 'PAY', numberField: 'paymentNumber', dateField: 'paymentDate',
-    subtitle: 'Money you paid suppliers', partyType: 'supplier', billField: 'purchase', billUrl: '/purchases', billLabel: (b) => `PUR-${b.purchaseNumber}`,
+    subtitle: 'Money you paid suppliers', partyType: 'supplier', billField: 'purchase', billUrl: '/purchases', billLabel: (b) => (b.supplierInvoice ? `Bill ${b.supplierInvoice}` : `Purchase of ${fmtDate(b.purchaseDate)}`),
     billFieldLabel: 'Against purchase (optional)', billDateField: 'purchaseDate', billWord: 'purchase', partyWord: 'Supplier', paidVerb: 'paid', fromSource: 'purchase', accountLabel: 'Paid from', tone: 'red',
   },
 };
@@ -117,7 +117,7 @@ export function MoneyForm({ kind, initial, onClose, onSaved }) {
                   <button key={b._id} type="button" className={optionClass(on)} onClick={() => pickBill(b)}>
                     <span className="min-w-0">
                       <span className="font-semibold text-slate-900">{cfg.billLabel(b)}</span>
-                      <span className="text-xs text-slate-500"> · {fmtDate(b[cfg.billDateField])} · total {money(b.totalAmount)}</span>
+                      <span className="text-xs text-slate-500">{kind === 'payment' && !b.supplierInvoice ? '' : ` · ${fmtDate(b[cfg.billDateField])}`} · total {money(b.totalAmount)}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
                       <span className="badge-orange">{money(b.pendingAmount)} pending</span>

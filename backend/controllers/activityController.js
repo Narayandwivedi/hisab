@@ -3,7 +3,7 @@ const Purchase = require("../models/Purchase");
 const Receipt = require("../models/Receipt");
 const Payment = require("../models/Payment");
 const Expense = require("../models/Expense");
-const { HttpError, toNumber, round2, isId, oid } = require("../utils/helpers");
+const { purchaseLabel, HttpError, toNumber, round2, isId, oid } = require("../utils/helpers");
 
 // "2026-10-01" → start or end of that day; today when missing
 const dayBoundary = (value, endOfDay) => {
@@ -53,7 +53,7 @@ const getActivity = async (req, res) => {
     Sale.find(within("saleDate")).populate("party", "name").lean(),
     Purchase.find(within("purchaseDate")).populate("party", "name").populate("fromSale", "invoiceNo").lean(),
     Receipt.find(within("receiptDate")).populate("party", "name").populate("account", "name").populate("sale", "invoiceNo").lean(),
-    Payment.find(within("paymentDate")).populate("party", "name").populate("account", "name").populate("purchase", "purchaseNumber").lean(),
+    Payment.find(within("paymentDate")).populate("party", "name").populate("account", "name").populate("purchase", "supplierInvoice purchaseDate").lean(),
     Expense.find(within("expenseDate")).populate("expenseType", "name").populate("account", "name").populate("item", "name").lean(),
   ]);
   const [received, paid] = await Promise.all([
@@ -72,7 +72,6 @@ const getActivity = async (req, res) => {
       ...base("purchase", v, v.purchaseDate),
       title: v.party?.name || "Purchase",
       detail: join([
-        `PUR-${v.purchaseNumber}`,
         v.fromSale ? `From ${v.fromSale.invoiceNo}` : "",
         linesText(v.items),
         v.supplierInvoice ? `Bill ${v.supplierInvoice}` : "",
@@ -89,7 +88,7 @@ const getActivity = async (req, res) => {
     ...payments.map((v) => ({
       ...base("payment", v, v.paymentDate),
       title: v.party?.name || "Money paid",
-      detail: join([`PAY-${v.paymentNumber}`, v.account?.name, v.purchase ? `Against PUR-${v.purchase.purchaseNumber}` : "", v.notes]),
+      detail: join([`PAY-${v.paymentNumber}`, v.account?.name, v.purchase ? `Against ${purchaseLabel(v.purchase)}` : "", v.notes]),
       amount: toNumber(v.amount),
     })),
     ...expenses.map((v) => ({
@@ -154,7 +153,7 @@ const getActivityEntry = async (req, res) => {
     }
     title = v.party?.name || (isSale ? "Sale" : "Purchase");
     fields = [
-      field(isSale ? "Invoice No" : "Purchase No", isSale ? v.invoiceNo : `PUR-${v.purchaseNumber}`),
+      field("Invoice No", isSale ? v.invoiceNo : ""),
       field("Sale Serial No", isSale ? v.serialNo : ""),
       field("Supplier bill", v.supplierInvoice),
       field("Date", isSale ? v.saleDate : v.purchaseDate, "date"),
@@ -176,7 +175,7 @@ const getActivityEntry = async (req, res) => {
     const v = await Model.findOne(filter)
       .populate("party", "name")
       .populate("account", "name type")
-      .populate(isReceipt ? "sale" : "purchase", isReceipt ? "invoiceNo" : "purchaseNumber")
+      .populate(isReceipt ? "sale" : "purchase", isReceipt ? "invoiceNo" : "supplierInvoice purchaseDate")
       .lean();
     if (!v) notFound();
     record = v;
@@ -187,7 +186,7 @@ const getActivityEntry = async (req, res) => {
       field("Party", v.party?.name),
       field("Amount", toNumber(v.amount), "money"),
       field(isReceipt ? "Received in" : "Paid from", v.account?.name),
-      field(isReceipt ? "Against sale" : "Against purchase", isReceipt ? (v.sale ? v.sale.invoiceNo : "") : (v.purchase ? `PUR-${v.purchase.purchaseNumber}` : "")),
+      field(isReceipt ? "Against sale" : "Against purchase", isReceipt ? (v.sale ? v.sale.invoiceNo : "") : (v.purchase ? purchaseLabel(v.purchase) : "")),
       field("Reference", v.reference),
       field("Notes", v.notes),
     ];

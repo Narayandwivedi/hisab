@@ -17,14 +17,14 @@ const { saleNumbers, financialYearOf, formatInvoiceNo, nextInvoiceNumber, nextSe
 const { sellerState, splitTax } = require("../utils/gstStates");
 const { checkPartyAddress } = require("./masterController");
 const { ATTACHMENT_FIELDS, FILE_SELECT, readAttachments, idsOf, dropUnused } = require("../utils/attachments");
-const { HttpError, toNumber, round2, isId, oid, nextNumber, parseDate, dateRange } = require("../utils/helpers");
+const { purchaseLabel, HttpError, toNumber, round2, isId, oid, parseDate, dateRange } = require("../utils/helpers");
 
 const KINDS = {
   purchase: {
     Model: Purchase,
     label: "Purchase",
-    numberField: "purchaseNumber",
-    sortField: "purchaseNumber",
+    // Purchases have no number of their own; the same day's are listed newest first
+    sortField: "createdAt",
     dateField: "purchaseDate",
     extraFields: ["supplierInvoice"],
     Money: Payment,
@@ -35,7 +35,6 @@ const KINDS = {
   sale: {
     Model: Sale,
     label: "Sale",
-    numberField: "invoiceNumber",
     sortField: "serialNo",
     dateField: "saleDate",
     extraFields: [],
@@ -293,7 +292,7 @@ const checkSupplierBills = async (userId, saleId, newItems, supplierPaid) => {
     const manual = round2(m.settled - m.nowAmount);
     const upfront = supplierPaid ? supplierPaid.get(supplier)?.amount || 0 : Math.min(m.nowAmount, newTotal);
     if (manual > newTotal + 0.001) {
-      throw new HttpError(`₹${manual} was already paid to this supplier against PUR-${bill.purchaseNumber}; the new supplier rate makes their bill only ₹${newTotal}`);
+      throw new HttpError(`₹${manual} was already paid to this supplier against ${purchaseLabel(bill)}; the new supplier rate makes their bill only ₹${newTotal}`);
     }
     if (upfront + manual > newTotal + 0.001) {
       throw new HttpError(manual
@@ -348,7 +347,7 @@ const saveVoucher = async (kind, userId, voucher, data, nowAmount, nowAccount, e
   // Sale: serial no, financial year and invoice number in its GST / non-GST series
   const numbers = kind === "sale"
     ? await saleNumbers(userId, data, voucher)
-    : voucher ? {} : { [cfg.numberField]: await nextNumber(cfg.Model, userId, cfg.numberField) };
+    : {};
   if (!voucher) {
     voucher = await cfg.Model.create({ ...data, ...extra, ...numbers, userId });
   } else {
@@ -396,7 +395,7 @@ const handlers = (kind) => {
       out.supplierBills = bills.map((b) => {
         const m = withMoney(b, billMoney.get(String(b._id)));
         return {
-          _id: b._id, purchaseNumber: b.purchaseNumber, party: b.party, totalAmount: b.totalAmount,
+          _id: b._id, party: b.party, totalAmount: b.totalAmount,
           nowAmount: m.nowAmount, nowAccount: m.nowAccount, settledAmount: m.settledAmount, pendingAmount: m.pendingAmount,
         };
       });
@@ -462,9 +461,8 @@ const handlers = (kind) => {
     await writeSaleInvoicePdf(res, { sale, user, paid });
   };
 
-  // Next number for a new bill. Sale: ?isGst=true|false&date=YYYY-MM-DD picks the series; also gives the serial no.
+  // Next number for a new sale: ?isGst=true|false&date=YYYY-MM-DD picks the series; also gives the serial no.
   const nextNo = async (req, res) => {
-    if (kind !== "sale") return res.json({ next: await nextNumber(cfg.Model, req.userId, cfg.numberField) });
     const isGst = req.query.isGst === "true";
     const financialYear = financialYearOf(parseDate(req.query.date));
     const invoiceNumber = await nextInvoiceNumber(req.userId, isGst, financialYear);

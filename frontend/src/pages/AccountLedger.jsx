@@ -10,7 +10,7 @@ import { TransferForm } from './Accounts';
 // url: where the entry is deleted. what: how the confirm popup names it.
 const KINDS = {
   sale: { label: 'Sale', prefix: '', badge: 'badge-green', url: '/sales', what: 'This whole sale' },
-  purchase: { label: 'Purchase', prefix: 'PUR-', badge: 'badge-red', url: '/purchases', what: 'This whole purchase' },
+  purchase: { label: 'Purchase', prefix: '', badge: 'badge-red', url: '/purchases', what: 'This whole purchase' },
   receipt: { label: 'Received', prefix: 'REC-', badge: 'badge-green', url: '/receipts', what: 'This money received entry' },
   payment: { label: 'Paid', prefix: 'PAY-', badge: 'badge-red', url: '/payments', what: 'This money paid entry' },
   expense: { label: 'Expense', prefix: 'EXP-', badge: 'badge-orange', url: '/expenses', what: 'This expense' },

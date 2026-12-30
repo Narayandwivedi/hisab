@@ -6,7 +6,7 @@ import { BalanceText } from './Parties';
 
 const KIND = {
   sale: ['badge-blue', 'Sale', 'INV'],
-  purchase: ['badge-orange', 'Purchase', 'PUR'],
+  purchase: ['badge-orange', 'Purchase', ''],
   receipt: ['badge-green', 'Money received', 'REC'],
   payment: ['badge-red', 'Money paid', 'PAY'],
   saleReceipt: ['badge-green', 'Received with sale', ''],
@@ -38,7 +38,7 @@ export default function PartyLedger() {
             {data?.rows.map((r) => (
               <tr key={`${r.kind}-${r._id}`}>
                 <td className="whitespace-nowrap">{fmtDate(r.date)}</td>
-                <td className="whitespace-nowrap"><span className={KIND[r.kind][0]}>{KIND[r.kind][1]}</span> <span className="text-xs text-slate-500">{r.label || `${KIND[r.kind][2]}-${r.number}`}</span></td>
+                <td className="whitespace-nowrap"><span className={KIND[r.kind][0]}>{KIND[r.kind][1]}</span> <span className="text-xs text-slate-500">{r.label || (r.number ? `${KIND[r.kind][2]}-${r.number}` : '')}</span></td>
                 <td className="max-w-xs truncate text-xs text-slate-600">{r.detail}</td>
                 <td className="num">{r.debit ? money(r.debit) : ''}</td>
                 <td className="num">{r.credit ? money(r.credit) : ''}</td>

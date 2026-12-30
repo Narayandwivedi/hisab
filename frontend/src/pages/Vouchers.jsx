@@ -19,15 +19,16 @@ const partyBilling = (party) => ({ address: party?.address || '', city: party?.c
 // Sale and purchase share this page; KIND holds what differs
 const KIND = {
   sale: {
-    url: '/sales', title: 'Sales', single: 'Sale', prefix: 'INV', numberField: 'invoiceNumber', dateField: 'saleDate',
+    url: '/sales', title: 'Sales', single: 'Sale', dateField: 'saleDate',
     // Non-GST "INV-0001", GST "INV-2026-27-0001": made by the backend
     label: (v) => v.invoiceNo || `INV-${v.invoiceNumber}`,
     subtitle: 'What you sold to customers', partyLabel: 'Customer', partyType: 'customer', rateField: 'saleRate',
     nowLabel: 'Received now', nowHint: 'Money the customer paid with this sale. It stays on the sale (shown in Cash & Bank). Most customers pay upfront, so it starts at the full total.',
   },
   purchase: {
-    url: '/purchases', title: 'Purchases', single: 'Purchase', prefix: 'PUR', numberField: 'purchaseNumber', dateField: 'purchaseDate',
-    label: (v) => `PUR-${v.purchaseNumber}`,
+    url: '/purchases', title: 'Purchases', single: 'Purchase', dateField: 'purchaseDate',
+    // No number of its own: only the supplier's bill no., when there is one
+    label: (v) => (v.supplierInvoice ? `Bill ${v.supplierInvoice}` : ''),
     subtitle: 'What you bought, e.g. API credits from your provider', partyLabel: 'Supplier', partyType: 'supplier', rateField: 'purchaseRate',
     nowLabel: 'Paid now', nowHint: 'Money you paid the supplier with this purchase. It stays on the purchase (shown in Cash & Bank). Starts at the full total.',
   },
@@ -147,10 +148,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved, prefill = null 
   const saleSeries = kind === 'sale' ? `${form.isGst}|${financialYearOf(form.date)}` : '';
   useEffect(() => {
     if (voucherId && !original) return;
-    if (kind !== 'sale') {
-      if (!voucherId) api.get(`${cfg.url}/next-number`).then((r) => setPreview({ label: `${cfg.prefix}-${r.next}` })).catch(() => {});
-      return;
-    }
+    if (kind !== 'sale') return;
     const [isGst, fy] = saleSeries.split('|');
     if (!fy) return;
     if (original && String(original.isGst) === isGst && original.financialYear === fy) { setPreview(null); return; }
@@ -328,8 +326,8 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved, prefill = null 
       <FormModal title={voucherId ? `Edit ${cfg.single}` : `New ${cfg.single}`} subtitle={split ? 'Commission work: customer side and supplier side' : cfg.subtitle} onClose={onClose} onSubmit={save} saving={saving || !loaded} error={error} maxWidth="max-w-4xl" submitLabel={voucherId ? `Update ${cfg.single}` : `Save ${cfg.single}`}>
         <FormSection number={sections.details} title={`${cfg.single} Details`} tone="blue">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Field label="Date" required><input type="date" className="input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required /></Field>
-            <Field label={isSale ? `Invoice No${serialNo ? ` · Sale #${serialNo}` : ''}` : 'Purchase No'}><input className={COMPUTED_CLASS} value={numberLabel || '…'} readOnly tabIndex={-1} /></Field>
+            <Field label="Date" required className={isSale ? '' : 'col-span-2'}><input type="date" className="input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required /></Field>
+            {isSale && <Field label={`Invoice No${serialNo ? ` · Sale #${serialNo}` : ''}`}><input className={COMPUTED_CLASS} value={numberLabel || '…'} readOnly tabIndex={-1} /></Field>}
             <Field label={cfg.partyLabel} required className="col-span-2">
               <div className="flex gap-2">
                 <select className="input" value={form.party} onChange={(e) => pickParty(e.target.value)} required>
@@ -732,7 +730,7 @@ export default function Vouchers({ kind }) {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full max-w-xs">
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input className="input pl-9" placeholder="Search number, party, item" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="input pl-9" placeholder={kind === 'sale' ? 'Search number, party, item' : 'Search bill no., supplier, item'} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <DateFilter value={range} onChange={setRange} />
       </div>
@@ -760,9 +758,8 @@ export default function Vouchers({ kind }) {
                     {/* Date first: it matters most; the number sits under it */}
                     <div className="font-semibold text-slate-900">{fmtDate(v[cfg.dateField])}</div>
                     <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
-                      <span>{cfg.label(v)}</span>
+                      {cfg.label(v) && <span>{cfg.label(v)}</span>}
                       {kind === 'sale' && v.serialNo ? <span className="text-slate-400">· Sale #{v.serialNo}</span> : null}
-                      {kind === 'purchase' && v.supplierInvoice ? <span className="text-slate-400">· Bill {v.supplierInvoice}</span> : null}
                       {isGstSale && <span className="rounded bg-violet-50 px-1 text-[10px] font-bold text-violet-700 ring-1 ring-inset ring-violet-200">GST</span>}
                     </div>
                     {v.fromSale && <Link to="/sales" className="mt-0.5 inline-block text-[11px] font-semibold text-primary-700 hover:underline" title="Supplier bill made by a commission sale">From {v.fromSale.invoiceNo}</Link>}
@@ -807,7 +804,7 @@ export default function Vouchers({ kind }) {
       {editing && <VoucherForm kind={kind} voucherId={editing === 'new' ? null : editing} onClose={close} onSaved={() => { close(); reload(); }} />}
       {deleting && (
         <ConfirmModal
-          title={`Delete ${cfg.label(deleting)}?`}
+          title={`Delete ${kind === 'sale' ? cfg.label(deleting) : 'purchase'}?`}
           message={`This ${cfg.single.toLowerCase()} of ${money(deleting.totalAmount)} will be deleted, with the money ${kind === 'sale' ? 'received' : 'paid'} with it${deleting.items.some((l) => l.agent) ? ' and the supplier bills of its commission work' : ''}. Money entered separately against it stays, just not linked to this bill.`}
           onCancel={() => setDeleting(null)}
           onConfirm={remove}

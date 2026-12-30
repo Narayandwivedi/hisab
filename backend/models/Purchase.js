@@ -4,7 +4,6 @@ const voucherLineSchema = require("./voucherLine");
 const purchaseSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-    purchaseNumber: { type: Number, required: true, min: 1 },
     purchaseDate: { type: Date, default: Date.now },
     party: { type: mongoose.Schema.Types.ObjectId, ref: "Party", required: true },
     // The supplier's own bill / order number
@@ -29,7 +28,6 @@ const purchaseSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-purchaseSchema.index({ userId: 1, purchaseNumber: 1 }, { unique: true });
 purchaseSchema.index({ userId: 1, purchaseDate: -1 });
 
 module.exports = mongoose.models.Purchase || mongoose.model("Purchase", purchaseSchema);

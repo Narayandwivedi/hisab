@@ -5,7 +5,7 @@ const Purchase = require("../models/Purchase");
 const Sale = require("../models/Sale");
 const Receipt = require("../models/Receipt");
 const Payment = require("../models/Payment");
-const { HttpError, toNumber, round2, isId, oid, nextNumber, parseDate, dateRange } = require("../utils/helpers");
+const { purchaseLabel, HttpError, toNumber, round2, isId, oid, nextNumber, parseDate, dateRange } = require("../utils/helpers");
 
 const KINDS = {
   receipt: {
@@ -16,7 +16,8 @@ const KINDS = {
     refField: "sale",
     RefModel: Sale,
     refLabel: "sale",
-    refNumber: "invoiceNo",
+    refSelect: "invoiceNo",
+    refName: (bill) => `sale ${bill.invoiceNo}`,
   },
   payment: {
     Model: Payment,
@@ -26,7 +27,8 @@ const KINDS = {
     refField: "purchase",
     RefModel: Purchase,
     refLabel: "purchase",
-    refNumber: "purchaseNumber",
+    refSelect: "supplierInvoice purchaseDate",
+    refName: purchaseLabel,
   },
 };
 
@@ -57,7 +59,7 @@ const handlers = (kind) => {
       ]);
       // Received / paid with the bill itself counts too
       const pending = round2(bill.totalAmount - toNumber(bill.paidAmount) - toNumber(settled[0]?.total));
-      if (amount > Math.max(0, pending) + 0.001) throw new HttpError(`Only ${Math.max(0, pending)} is pending on ${cfg.refLabel} #${bill[cfg.refNumber]}`);
+      if (amount > Math.max(0, pending) + 0.001) throw new HttpError(`Only ${Math.max(0, pending)} is pending on ${cfg.refName(bill)}`);
       ref = bill._id;
     }
 
@@ -86,7 +88,7 @@ const handlers = (kind) => {
     const rows = await cfg.Model.find(filter)
       .populate("party", "name")
       .populate("account", "name type")
-      .populate(cfg.refField, cfg.refNumber)
+      .populate(cfg.refField, cfg.refSelect)
       .sort({ [cfg.dateField]: -1, [cfg.numberField]: -1 })
       .lean();
     res.json(rows);

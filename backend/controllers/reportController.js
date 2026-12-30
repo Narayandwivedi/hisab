@@ -6,7 +6,7 @@ const Receipt = require("../models/Receipt");
 const Payment = require("../models/Payment");
 const Expense = require("../models/Expense");
 const AccountTransfer = require("../models/AccountTransfer");
-const { HttpError, toNumber, round2, isId, oid, dateRange } = require("../utils/helpers");
+const { purchaseLabel, HttpError, toNumber, round2, isId, oid, dateRange } = require("../utils/helpers");
 const { itemStats, partyBalances, accountBalances, lineTotals, commissionTotals, NORMAL_PURCHASE, NORMAL_LINE } = require("../utils/balances");
 
 const sumField = async (Model, userId, match, field) => {
@@ -132,9 +132,9 @@ const partyLedger = async (req, res) => {
     ...sales.map((v) => ({ _id: v._id, kind: "sale", date: v.saleDate, number: v.invoiceNumber, label: v.invoiceNo, detail: v.items.map((l) => `${l.itemName}${l.vehicleNo ? ` (${l.vehicleNo})` : ""} × ${l.quantity}`).join(", "), debit: v.totalAmount, credit: 0 })),
     // Received with the sale: right after the sale itself
     ...sales.filter((v) => v.paidAmount > 0).map((v) => ({ _id: v._id, kind: "saleReceipt", date: v.saleDate, label: v.invoiceNo, detail: `Received with sale in ${v.account?.name || "account"}`, debit: 0, credit: v.paidAmount })),
-    ...purchases.filter((v) => v.paidAmount > 0).map((v) => ({ _id: v._id, kind: "purchasePayment", date: v.purchaseDate, label: `PUR-${v.purchaseNumber}`, detail: `Paid with purchase from ${v.account?.name || "account"}`, debit: v.paidAmount, credit: 0 })),
+    ...purchases.filter((v) => v.paidAmount > 0).map((v) => ({ _id: v._id, kind: "purchasePayment", date: v.purchaseDate, label: v.supplierInvoice ? `Bill ${v.supplierInvoice}` : "", detail: `Paid with purchase from ${v.account?.name || "account"}`, debit: v.paidAmount, credit: 0 })),
     ...payments.map((v) => ({ _id: v._id, kind: "payment", date: v.paymentDate, number: v.paymentNumber, detail: `Paid from ${v.account?.name || "account"}${v.notes ? ` · ${v.notes}` : ""}`, debit: v.amount, credit: 0 })),
-    ...purchases.map((v) => ({ _id: v._id, kind: "purchase", date: v.purchaseDate, number: v.purchaseNumber, detail: v.items.map((l) => `${l.itemName}${l.vehicleNo ? ` (${l.vehicleNo})` : ""} × ${l.quantity}`).join(", "), debit: 0, credit: v.totalAmount })),
+    ...purchases.map((v) => ({ _id: v._id, kind: "purchase", date: v.purchaseDate, label: v.supplierInvoice ? `Bill ${v.supplierInvoice}` : "", detail: v.items.map((l) => `${l.itemName}${l.vehicleNo ? ` (${l.vehicleNo})` : ""} × ${l.quantity}`).join(", "), debit: 0, credit: v.totalAmount })),
     ...receipts.map((v) => ({ _id: v._id, kind: "receipt", date: v.receiptDate, number: v.receiptNumber, detail: `Received in ${v.account?.name || "account"}${v.notes ? ` · ${v.notes}` : ""}`, debit: 0, credit: v.amount })),
   ].sort((a, b) => new Date(a.date) - new Date(b.date) || AFTER_BILL.has(a.kind) - AFTER_BILL.has(b.kind));
 
@@ -158,7 +158,7 @@ const accountLedger = async (req, res) => {
     Sale.find({ ...filter, paidAmount: { $gt: 0 } }).populate("party", "name").lean(),
     Purchase.find({ ...filter, paidAmount: { $gt: 0 } }).populate("party", "name").lean(),
     Receipt.find(filter).populate("party", "name").populate("sale", "invoiceNo").lean(),
-    Payment.find(filter).populate("party", "name").populate("purchase", "purchaseNumber").lean(),
+    Payment.find(filter).populate("party", "name").populate("purchase", "supplierInvoice purchaseDate").lean(),
     Expense.find(filter).populate("expenseType", "name").lean(),
     AccountTransfer.find({ userId: req.userId, $or: [{ fromAccount: account._id }, { toAccount: account._id }] })
       .populate("fromAccount", "name").populate("toAccount", "name").lean(),
@@ -172,7 +172,7 @@ const accountLedger = async (req, res) => {
       moneyIn: v.paidAmount, moneyOut: 0,
     })),
     ...purchases.map((v) => ({
-      _id: v._id, kind: "purchase", date: v.purchaseDate, createdAt: v.createdAt, number: v.purchaseNumber,
+      _id: v._id, kind: "purchase", date: v.purchaseDate, createdAt: v.createdAt, number: v.supplierInvoice ? `Bill ${v.supplierInvoice}` : null,
       party: v.party?.name || "",
       notes: [`Paid with purchase (bill ${v.totalAmount.toLocaleString("en-IN")})`, v.notes].filter(Boolean).join(" · "),
       moneyIn: 0, moneyOut: v.paidAmount,
@@ -186,7 +186,7 @@ const accountLedger = async (req, res) => {
     ...payments.map((v) => ({
       _id: v._id, kind: "payment", date: v.paymentDate, createdAt: v.createdAt, number: v.paymentNumber,
       party: v.party?.name || "",
-      notes: [v.purchase?.purchaseNumber ? `Against purchase #${v.purchase.purchaseNumber}` : "", v.reference, v.notes].filter(Boolean).join(" · "),
+      notes: [v.purchase ? `Against ${purchaseLabel(v.purchase)}` : "", v.reference, v.notes].filter(Boolean).join(" · "),
       moneyIn: 0, moneyOut: v.amount,
     })),
     ...expenses.map((v) => ({

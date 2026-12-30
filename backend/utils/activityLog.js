@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const ActivityLog = require("../models/ActivityLog");
 const requestContext = require("./requestContext");
 const { stateName } = require("./gstStates");
+const { purchaseLabel } = require("./helpers");
 
 /*
  * The hidden activity log. A Mongoose plugin (install() below) records every create, edit and delete made
@@ -23,7 +24,7 @@ const join = (...parts) => parts.filter(Boolean).join(" · ");
 // `ref(id)` gives the readable name of a record it points to (party, account ...).
 const ENTITIES = {
   Sale: { label: "Sale", name: (d, ref) => join(d.invoiceNo, ref(d.party)) },
-  Purchase: { label: "Purchase", name: (d, ref) => join(`#${d.purchaseNumber}`, d.supplierInvoice && `Bill ${d.supplierInvoice}`, ref(d.party)) },
+  Purchase: { label: "Purchase", name: (d, ref) => join(d.supplierInvoice && `Bill ${d.supplierInvoice}`, ref(d.party)) },
   Receipt: { label: "Money received", name: (d, ref) => join(`#${d.receiptNumber}`, ref(d.party), money(d.amount)) },
   Payment: { label: "Money paid", name: (d, ref) => join(`#${d.paymentNumber}`, ref(d.party), money(d.amount)) },
   Expense: { label: "Expense", name: (d, ref) => join(`#${d.expenseNumber}`, ref(d.expenseType), money(d.totalAmount)) },
@@ -42,7 +43,7 @@ const ENTITIES = {
 // How a record another one points to is named
 const REF_NAMES = {
   Sale: { select: "invoiceNo", name: (d) => d.invoiceNo },
-  Purchase: { select: "purchaseNumber", name: (d) => `Purchase #${d.purchaseNumber}` },
+  Purchase: { select: "supplierInvoice purchaseDate", name: purchaseLabel },
   Receipt: { select: "receiptNumber", name: (d) => `Receipt #${d.receiptNumber}` },
   Payment: { select: "paymentNumber", name: (d) => `Payment #${d.paymentNumber}` },
   Expense: { select: "expenseNumber", name: (d) => `Expense #${d.expenseNumber}` },

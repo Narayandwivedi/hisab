@@ -49,4 +49,11 @@ const dateRange = (query, field) => {
   return Object.keys(range).length ? { [field]: range } : {};
 };
 
-module.exports = { HttpError, toNumber, round2, isId, oid, nextNumber, handle, parseDate, dateRange };
+// Purchases have no number of their own: named by the supplier's bill no., else by date
+const purchaseLabel = (p) => {
+  if (p.supplierInvoice) return `Bill ${p.supplierInvoice}`;
+  const date = new Date(p.purchaseDate).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
+  return `Purchase of ${date}`;
+};
+
+module.exports = { purchaseLabel, HttpError, toNumber, round2, isId, oid, nextNumber, handle, parseDate, dateRange };

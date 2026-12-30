@@ -8,7 +8,7 @@ import { useApi, Modal, Field } from './ui';
 
 const KINDS = {
   sale: { label: 'Sale', url: '/sales', partyType: 'customer', nowLabel: 'Received now', no: (r) => r.invoiceNo || `INV-${r.invoiceNumber}` },
-  purchase: { label: 'Purchase', url: '/purchases', partyType: 'supplier', nowLabel: 'Paid now', no: (r) => `PUR-${r.purchaseNumber}` },
+  purchase: { label: 'Purchase', url: '/purchases', partyType: 'supplier', nowLabel: 'Paid now', no: () => '' },
   receipt: { label: 'Money Received', url: '/receipts', partyType: 'customer', no: (r) => `REC-${r.receiptNumber}` },
   payment: { label: 'Money Paid', url: '/payments', partyType: 'supplier', no: (r) => `PAY-${r.paymentNumber}` },
   expense: { label: 'Expense', url: '/expenses', no: (r) => `EXP-${r.expenseNumber}` },
@@ -331,7 +331,7 @@ export default function VoiceAssistant() {
         body = { party, account: d.account, amount: d.amount, date: d.date, notes: d.notes };
       }
       const row = await api.post(cfg.url, body);
-      setSaved({ label: `${cfg.label} ${cfg.no(row)}`, url: cfg.url, id: row._id, partyId: createdParty?._id || null });
+      setSaved({ label: `${cfg.label} ${cfg.no(row)}`.trim(), url: cfg.url, id: row._id, partyId: createdParty?._id || null });
       setDraft(null);
       setText('');
       toast.success(`${cfg.label} saved`);

@@ -73,6 +73,7 @@ const connectDb = async () => {
     console.log("MongoDB connected");
     await require("./utils/migrateSales")();
     await require("./utils/migratePaidWithBill")();
+    await require("./utils/migratePurchaseNumbers")();
     dbError = "";
     dbReady = true;
   } catch (error) {
