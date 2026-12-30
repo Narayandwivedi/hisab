@@ -51,7 +51,7 @@ const SHELL_FIELDS = '[&_.input]:border-blue-200 [&_.input:hover]:border-blue-30
 const ACTION_BTN = 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-slate-500 ring-1 ring-inset ring-blue-100 transition hover:-translate-y-px hover:bg-blue-50 hover:text-blue-700 hover:shadow-sm hover:shadow-blue-900/10';
 
 // Popup frame: gradient header with icon, white body, light-blue footer
-function DocShell({ icon: Icon, title, subtitle, badge, onClose, formId, onSubmit, footer, error, maxWidth = 'max-w-2xl', bodyClass = '', children }) {
+function DocShell({ icon: Icon, title, subtitle, badge, onClose, formId, onSubmit, footer, error, maxWidth = 'max-w-lg', bodyClass = '', children }) {
   useEffect(() => {
     // Lists inside (type picker) stop their own Esc, so this only fires for the popup itself
     const onKey = (e) => e.key === 'Escape' && onClose();
@@ -62,7 +62,8 @@ function DocShell({ icon: Icon, title, subtitle, badge, onClose, formId, onSubmi
   }, [onClose]);
   const Body = onSubmit ? 'form' : 'div';
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0b1f3a]/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0b1f3a]/60 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      {/* No backdrop-blur here: it makes the browser blur the whole page again on every scrolled frame */}
       <div className={`flex max-h-[96vh] w-full ${maxWidth} flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-blue-950/40 sm:rounded-3xl`}>
         <div className="relative shrink-0 overflow-hidden bg-gradient-to-r from-[#0b1f3a] via-[#0f2d5c] to-[#1d4ed8] px-4 py-3.5 text-white md:px-6 md:py-4">
           <div className="pointer-events-none absolute -right-10 -top-24 h-56 w-56 rounded-full bg-sky-400/25 blur-3xl" />
@@ -79,7 +80,7 @@ function DocShell({ icon: Icon, title, subtitle, badge, onClose, formId, onSubmi
             <button type="button" className="rounded-lg p-1.5 text-white/90 transition hover:bg-white/15 md:p-2" onClick={onClose} aria-label="Close"><X size={22} /></button>
           </div>
         </div>
-        <Body id={formId} onSubmit={onSubmit ? (e) => { e.preventDefault(); onSubmit(); } : undefined} className={`min-h-0 flex-1 space-y-4 overflow-y-auto bg-white p-3 sm:p-4 md:p-6 ${SHELL_FIELDS} ${bodyClass}`}>
+        <Body id={formId} onSubmit={onSubmit ? (e) => { e.preventDefault(); onSubmit(); } : undefined} className={`min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-white p-3 sm:p-4 md:p-6 ${SHELL_FIELDS} ${bodyClass}`}>
           {error && <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700">{error}</p>}
           {children}
         </Body>
@@ -181,7 +182,8 @@ function TypeDropdown({ types, value, onChange, onAddNew, invalid }) {
     if (!mounted) return undefined;
     if (!sheet) setTimeout(() => search.current?.focus(), 30);
     const outside = (e) => { if (!panel.current?.contains(e.target) && !button.current?.contains(e.target)) hide(); };
-    const reposition = () => { if (!sheet) place(); };
+    // Scrolling the list itself moves nothing
+    const reposition = (e) => { if (!sheet && !(e.type === 'scroll' && panel.current?.contains(e.target))) place(); };
     document.addEventListener('mousedown', outside);
     window.addEventListener('scroll', reposition, true);
     window.addEventListener('resize', reposition);
@@ -262,7 +264,7 @@ function TypeDropdown({ types, value, onChange, onAddNew, invalid }) {
         type="button"
         onClick={() => (mounted && visible ? hide() : show())}
         onKeyDown={(e) => { if (!mounted && ['ArrowDown', 'Enter', ' '].includes(e.key)) { e.preventDefault(); show(); } }}
-        className={`input flex min-h-[2.75rem] items-center gap-2.5 py-1.5 text-left transition ${mounted && visible ? 'border-blue-600 ring-4 ring-blue-600/15' : invalid ? 'border-rose-400 ring-4 ring-rose-500/10' : 'hover:border-blue-300'}`}
+        className={`input flex min-h-[2.75rem] min-w-0 items-center gap-2.5 py-1.5 text-left transition ${mounted && visible ? 'border-blue-600 ring-4 ring-blue-600/15' : invalid ? 'border-rose-400 ring-4 ring-rose-500/10' : 'hover:border-blue-300'}`}
         aria-label="Document Type"
         aria-haspopup="listbox"
         aria-expanded={mounted && visible}
@@ -381,7 +383,7 @@ function UploadModal({ types, reloadTypes, onClose, onSaved }) {
     <DocShell
       icon={CloudUpload}
       title="Upload Document"
-      subtitle={`PDF, JPG, PNG, DOC or DOCX · up to ${MAX_MB} MB each · ${MAX_FILES} at a time`}
+      subtitle={`Up to ${MAX_FILES} files at a time · ${MAX_MB} MB each`}
       badge={files.length ? `${files.length} file${files.length === 1 ? '' : 's'}` : null}
       onClose={onClose}
       formId={formId}
@@ -397,7 +399,7 @@ function UploadModal({ types, reloadTypes, onClose, onSaved }) {
       )}
     >
       <DSection number={1} icon={Tags} title="Document Details">
-        <div className="grid gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-[minmax(0,2.6fr)_minmax(0,1fr)]">
           <Field label="Document Type" required>
             <TypeSelect types={types} value={type} onChange={(t) => { setType(t); setTypeMissing(false); }} onAdded={reloadTypes} invalid={typeMissing && !type} />
           </Field>
@@ -476,7 +478,7 @@ function EditModal({ doc, types, reloadTypes, onClose, onSaved }) {
       formId={formId}
       onSubmit={save}
       error={error}
-      maxWidth="max-w-xl"
+      maxWidth="max-w-lg"
       footer={(
         <>
           <button type="button" className={BTN_SOFT} onClick={onClose}>Cancel</button>
@@ -855,20 +857,23 @@ export default function Documents() {
         )}
       </div>
 
-      {uploading && <UploadModal types={types.data} reloadTypes={types.reload} onClose={() => setUploading(false)} onSaved={() => { setUploading(false); reloadAll(); }} />}
-      {editing && <EditModal doc={editing} types={types.data} reloadTypes={types.reload} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reloadAll(); }} />}
-      {viewing && <PreviewModal doc={viewing} onClose={() => setViewing(null)} onShare={() => { setSharing(viewing); setViewing(null); }} />}
-      {sharing && <ShareModal doc={sharing} onClose={() => setSharing(null)} onChanged={reload} />}
-      {managingTypes && <TypesModal types={types.data} reloadTypes={types.reload} onClose={() => setManagingTypes(false)} />}
-      {deleting && (
-        <ConfirmModal
-          title={`Delete "${deleting.name}"?`}
-          message={`The file (${FORMAT[deleting.format]?.label}, ${fmtSize(deleting.size)}) will be removed for good${deleting.shareExpiresAt ? ', and its shared link will stop working' : ''}.`}
-          onCancel={() => setDeleting(null)}
-          onConfirm={remove}
-          busy={busy}
-        />
-      )}
+      {/* Always here, so opening a popup doesn't make the browser work out the style of every table cell again */}
+      <div className="contents">
+        {uploading && <UploadModal types={types.data} reloadTypes={types.reload} onClose={() => setUploading(false)} onSaved={() => { setUploading(false); reloadAll(); }} />}
+        {editing && <EditModal doc={editing} types={types.data} reloadTypes={types.reload} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reloadAll(); }} />}
+        {viewing && <PreviewModal doc={viewing} onClose={() => setViewing(null)} onShare={() => { setSharing(viewing); setViewing(null); }} />}
+        {sharing && <ShareModal doc={sharing} onClose={() => setSharing(null)} onChanged={reload} />}
+        {managingTypes && <TypesModal types={types.data} reloadTypes={types.reload} onClose={() => setManagingTypes(false)} />}
+        {deleting && (
+          <ConfirmModal
+            title={`Delete "${deleting.name}"?`}
+            message={`The file (${FORMAT[deleting.format]?.label}, ${fmtSize(deleting.size)}) will be removed for good${deleting.shareExpiresAt ? ', and its shared link will stop working' : ''}.`}
+            onCancel={() => setDeleting(null)}
+            onConfirm={remove}
+            busy={busy}
+          />
+        )}
+      </div>
     </>
   );
 }
