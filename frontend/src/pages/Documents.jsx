@@ -814,10 +814,15 @@ export default function Documents() {
       {error && <p className="mb-3 text-sm text-rose-600">{error}</p>}
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th>Document Name</th><th>Document Type</th><th>Upload Date</th><th>File Format</th><th className="text-right">Actions</th></tr></thead>
+          <thead><tr><th>Document Type</th><th>Document Name</th><th>Upload Date</th><th>File Format</th><th className="text-right">Actions</th></tr></thead>
           <tbody>
             {rows.map((d) => (
               <tr key={d._id}>
+                <td>
+                  <span className="inline-flex max-w-[220px] items-center gap-2 rounded-full bg-blue-50 py-0.5 pl-0.5 pr-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-100">
+                    <TypeIcon name={d.type} size="h-5 w-5 rounded-full!" icon={11} /><span className="truncate">{d.type}</span>
+                  </span>
+                </td>
                 <td className="max-w-[320px]">
                   <button type="button" className="flex w-full min-w-0 items-center gap-3 text-left" onClick={() => setViewing(d)}>
                     <FormatIcon format={d.format} />
@@ -826,11 +831,6 @@ export default function Documents() {
                       <span className="block truncate text-xs text-slate-500">{d.description || d.originalName}</span>
                     </span>
                   </button>
-                </td>
-                <td>
-                  <span className="inline-flex max-w-[220px] items-center gap-2 rounded-full bg-blue-50 py-0.5 pl-0.5 pr-2.5 text-xs font-semibold text-blue-800 ring-1 ring-inset ring-blue-100">
-                    <TypeIcon name={d.type} size="h-5 w-5 rounded-full!" icon={11} /><span className="truncate">{d.type}</span>
-                  </span>
                 </td>
                 <td className="whitespace-nowrap">{fmtDate(d.createdAt)}</td>
                 <td className="whitespace-nowrap">
