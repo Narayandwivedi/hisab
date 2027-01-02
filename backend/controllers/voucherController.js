@@ -222,6 +222,8 @@ const readBody = async (cfg, req) => {
   for (const field of cfg.extraFields) data[field] = String(req.body[field] || "").trim();
   if (isSale) {
     data.isGst = isGst;
+    // Not sent (e.g. voice entry): a new sale shows them, an edited one stays as it is
+    if (req.body.showBankDetails !== undefined) data.showBankDetails = req.body.showBankDetails === true || req.body.showBankDetails === "true";
     if (isGst) {
       const gst = await readGstCustomer(req.userId, data.party, req.body, subtotal);
       Object.assign(data, gst, splitTax(taxAmount, gst.interState));

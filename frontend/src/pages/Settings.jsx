@@ -163,7 +163,7 @@ export default function Settings() {
         <div className="border-t border-slate-200 pt-4">
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Bank details (optional, printed on invoices)</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Account holder name"><input className="input" name="accountHolder" value={form.accountHolder} onChange={set} placeholder={form.name} /></Field>
+            <Field label="Account holder name"><input className="input" name="accountHolder" value={form.accountHolder} onChange={set} placeholder="Name on the bank account" /></Field>
             <Field label="Bank name"><input className="input" name="bankName" value={form.bankName} onChange={set} /></Field>
             <Field label="Account number"><input className="input" name="accountNumber" value={form.accountNumber} onChange={set} inputMode="numeric" /></Field>
             <Field label="IFSC"><input className="input uppercase" name="ifsc" value={form.ifsc} onChange={set} /></Field>

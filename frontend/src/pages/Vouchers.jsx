@@ -125,7 +125,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved, prefill = null 
   // supplierPaid: commission sale only, { supplierId: { amount, account } } paid upfront to each supplier
   // isGst / partyGstin: sale only. A GST sale carries GST on its lines and prints as a tax invoice.
   const [form, setForm] = useState(() => ({
-    date: toInputDate(), party: '', supplierInvoice: '', notes: '', isGst: false, partyGstin: '', billing: blankBilling, nowAmount: '', nowAccount: '', supplierPaid: {}, attachment: null, invoiceFile: null, lines: [blankLine()],
+    date: toInputDate(), party: '', supplierInvoice: '', notes: '', showBankDetails: true, isGst: false, partyGstin: '', billing: blankBilling, nowAmount: '', nowAccount: '', supplierPaid: {}, attachment: null, invoiceFile: null, lines: [blankLine()],
     ...(prefill ? { ...prefill, lines: prefill.lines?.length ? prefill.lines.map((l) => ({ ...blankLine(), ...l })) : [blankLine()] } : {}),
   }));
   // Prefilled party: once parties load, bring in its GSTIN and address as picking it would
@@ -173,6 +173,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved, prefill = null 
         party: v.party?._id || '',
         supplierInvoice: v.supplierInvoice || '',
         notes: v.notes || '',
+        showBankDetails: v.showBankDetails !== false,
         // Sales saved before the GST switch: any GST on them makes them GST sales
         isGst: Boolean(v.isGst || v.taxAmount > 0),
         partyGstin: v.partyGstin || v.party?.gstin || '',
@@ -292,7 +293,7 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved, prefill = null 
       if (kind === 'purchase') body.invoiceFile = form.invoiceFile?._id || null;
       else delete body.invoiceFile;
       if (kind === 'sale' && !form.isGst) body.items = body.items.map((l) => ({ ...l, taxRate: 0 }));
-      if (kind !== 'sale') { delete body.isGst; delete body.partyGstin; }
+      if (kind !== 'sale') { delete body.showBankDetails; delete body.isGst; delete body.partyGstin; }
       // Customer address for a GST sale (also saved on the party)
       if (kind === 'sale' && form.isGst) body.billingAddress = { ...form.billing, state: placeOfSupply };
       delete body.billing;
@@ -523,6 +524,14 @@ export function VoucherForm({ kind, voucherId, onClose, onSaved, prefill = null 
               </Field>
             )}
           </div>
+          {isSale && (
+            <Field label="Bank details on invoice">
+              <label className={`input flex cursor-pointer items-center gap-2.5 ${form.showBankDetails ? 'border-blue-300 bg-blue-50/60' : ''}`}>
+                <input type="checkbox" className="h-4 w-4 shrink-0 accent-primary-600" checked={form.showBankDetails} onChange={(e) => setForm({ ...form, showBankDetails: e.target.checked })} aria-label="Show bank details on invoice" />
+                <span className="min-w-0 truncate text-slate-600">{form.showBankDetails ? 'Bank details and UPI QR are shown' : 'Not shown on this invoice'}</span>
+              </label>
+            </Field>
+          )}
           <FileAttach
             label="Payment screenshot"
             hint={isSale ? 'Screenshot of the payment the customer made (UPI, bank transfer ...)' : 'Screenshot of the payment you made (UPI, bank transfer ...)'}

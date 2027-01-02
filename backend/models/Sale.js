@@ -42,6 +42,8 @@ const saleSchema = new mongoose.Schema(
     // Cash / bank account it went through (null when nothing was paid)
     account: { type: mongoose.Schema.Types.ObjectId, ref: "Account", default: null },
     notes: { type: String, trim: true, default: "" },
+    // Print the bank details and UPI QR on the invoice
+    showBankDetails: { type: Boolean, default: true },
     // Optional screenshot of the payment the customer made
     paymentScreenshot: { type: mongoose.Schema.Types.ObjectId, ref: "Attachment", default: null },
   },

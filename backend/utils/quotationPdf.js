@@ -323,7 +323,7 @@ const writeQuotationPdf = async (out, { quotation: s, user }) => {
       address: user.address ? user.address.replace(/\s*\n\s*/g, ", ") : "",
       gstin: user.gstin,
       logo: logoBuffer(user.logo),
-      accountHolder: user.accountHolder || user.name,
+      accountHolder: user.accountHolder,
       bankName: user.bankName,
       accountNumber: user.accountNumber,
       ifsc: user.ifsc,

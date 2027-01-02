@@ -271,33 +271,34 @@ const drawBankAndQr = (doc, inv, qrBuffer, y) => {
   drawRule(doc, y);
 
   doc.fillColor(BRAND.blue).font("Helvetica-Bold").fontSize(12).text("BANK DETAILS:", leftX, y + 14);
+  // Only what is filled in Settings
   const rows = [
     ["Account Name:", profile.accountHolder],
     ["Bank Name:", profile.bankName],
     ["Account Number:", profile.accountNumber],
     ["IFSC Code:", profile.ifsc],
     ["UPI ID:", profile.upiId],
-  ];
+  ].filter(([, value]) => value);
   let rowY = y + 36;
   for (const [label, value] of rows) {
     doc.fillColor(BRAND.slate).font("Helvetica-Bold").fontSize(10).text(label, leftX, rowY, { width: 120 })
-      .font("Helvetica").text(value || "-", leftX + 122, rowY, { width: 230 });
+      .font("Helvetica").text(value, leftX + 122, rowY, { width: 230 });
     rowY += 18;
   }
   drawRule(doc, y + 132, leftX, 390, BRAND.line);
 
-  // UPI QR asks for what is still due; a paid invoice says so instead
+  // UPI QR asks for what is still due; a paid invoice says so instead. No UPI ID: nothing to scan
+  if (!qrBuffer && inv.due > 0) return;
   doc.rect(rightX, y + 12, 118, 106).lineWidth(1).strokeColor(BRAND.line).stroke();
   if (qrBuffer) {
     doc.image(qrBuffer, rightX + 14, y + 17, { width: 90, height: 90 });
     doc.fillColor(BRAND.muted).font("Helvetica").fontSize(6.5).text("GPay · PhonePe · Paytm · any UPI app", rightX, y + 109, { width: 118, align: "center" });
   } else {
-    doc.fillColor(inv.due > 0 ? BRAND.muted : "#15803d").font(inv.due > 0 ? "Helvetica" : "Helvetica-Bold").fontSize(inv.due > 0 ? 9 : 14)
-      .text(inv.due > 0 ? "Add your UPI ID in Settings to show a QR" : "PAID", rightX + 10, y + (inv.due > 0 ? 52 : 58), { width: 98, align: "center" });
+    doc.fillColor("#15803d").font("Helvetica-Bold").fontSize(14).text("PAID", rightX + 10, y + 58, { width: 98, align: "center" });
   }
   doc.rect(rightX, y + 118, 118, 22).fill(BRAND.blue);
   doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(10)
-    .text(qrBuffer ? `Scan to Pay ${formatCurrency(inv.due)}` : inv.due > 0 ? "Scan to Pay" : "Fully Paid", rightX, y + 125, { width: 118, align: "center" });
+    .text(qrBuffer ? `Scan to Pay ${formatCurrency(inv.due)}` : "Fully Paid", rightX, y + 125, { width: 118, align: "center" });
 };
 
 const drawFooter = (doc, inv) => {
@@ -370,7 +371,7 @@ const writeSaleInvoicePdf = async (out, { sale, user, paid }) => {
       address: user.address ? user.address.replace(/\s*\n\s*/g, ", ") : "",
       gstin: user.gstin,
       logo: logoBuffer(user.logo),
-      accountHolder: user.accountHolder || user.name,
+      accountHolder: user.accountHolder,
       bankName: user.bankName,
       accountNumber: user.accountNumber,
       ifsc: user.ifsc,
@@ -378,7 +379,9 @@ const writeSaleInvoicePdf = async (out, { sale, user, paid }) => {
     },
   };
 
-  const qrBuffer = inv.profile.upiId && inv.due > 0
+  // Unticked on the sale, or no bank / UPI details in Settings: the whole block is left out
+  const showBank = sale.showBankDetails !== false && Boolean(inv.profile.bankName || inv.profile.accountNumber || inv.profile.upiId);
+  const qrBuffer = showBank && inv.profile.upiId && inv.due > 0
     ? await QRCode.toBuffer(upiUrl({ upiId: inv.profile.upiId, name: inv.profile.name, amount: inv.due, invoiceNo: inv.number }), { margin: 1, width: 220 })
     : null;
 
@@ -390,11 +393,11 @@ const writeSaleInvoicePdf = async (out, { sale, user, paid }) => {
   y = drawItemsTable(doc, inv, y);
 
   // Totals on the right with amount in words and notes beside them; then the bank block, which sits
-  // just above the footer (y 540 to 680). If it all doesn't fit, it goes on a new page.
+  // just above the footer (y 540 to 680; without it the totals may use that space). If it all doesn't fit, it goes on a new page.
   const notes = String(sale.notes || "").trim();
   const sideHeight = 40 + (notes ? 44 : 0);
   const BANK_TOP = 540;
-  if (y + Math.max(totalsHeight(inv), sideHeight) + 4 > BANK_TOP) {
+  if (y + Math.max(totalsHeight(inv), sideHeight) + 4 > (showBank ? BANK_TOP : 680)) {
     doc.addPage({ margin: 0 });
     drawOuterFrame(doc);
     y = PAGE.marginY + 24;
@@ -409,7 +412,7 @@ const writeSaleInvoicePdf = async (out, { sale, user, paid }) => {
     doc.fillColor(BRAND.slate).font("Helvetica").fontSize(9).text(notes, PAGE.marginX, top + 58, { width: 270, height: 24, ellipsis: true });
   }
 
-  drawBankAndQr(doc, inv, qrBuffer, BANK_TOP);
+  if (showBank) drawBankAndQr(doc, inv, qrBuffer, BANK_TOP);
   drawFooter(doc, inv);
   doc.end();
 };
